@@ -315,27 +315,27 @@ int main() {
 
         DrawTextClean(fontBold, "SMART WAREHOUSE", { 16 * scale, 14 * scale }, fHero, textMain);
 
-        float gx = 250 * scale;
-        Rectangle rBtnAuto = { gx, 9 * scale, 134 * scale, 36 * scale };
-        if (DrawBtn(fontBold, rBtnAuto, wes.esModoAutomatico() ? "MODO: AUTO" : "MODO: MANUAL",
+        float gx = 246 * scale;
+        Rectangle rBtnAuto = { gx, 9 * scale, 148 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnAuto, wes.esModoAutomatico() ? "AUTO (Debug)" : "MANUAL (Debug)",
             wes.esModoAutomatico() ? greenCol : amberCol, borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
             wes.alternarModoAutomatico();
         }
 
-        Rectangle rBtnPausa = { rBtnAuto.x + rBtnAuto.width + 7 * scale, 9 * scale, 110 * scale, 36 * scale };
-        if (DrawBtn(fontBold, rBtnPausa, wes.estaPausado() ? "PAUSADO" : "ACTIVO",
+        Rectangle rBtnPausa = { rBtnAuto.x + rBtnAuto.width + 6 * scale, 9 * scale, 132 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnPausa, wes.estaPausado() ? "PAUSADO (Debug)" : "ACTIVO (Debug)",
             wes.estaPausado() ? redCol : blueCol, borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
             wes.alternarPausa();
         }
 
-        Rectangle rBtnVel = { rBtnPausa.x + rBtnPausa.width + 7 * scale, 9 * scale, 84 * scale, 36 * scale };
-        if (DrawBtn(fontBold, rBtnVel, TextFormat("Vel: %dx", static_cast<int>(wes.getVelocidad())),
+        Rectangle rBtnVel = { rBtnPausa.x + rBtnPausa.width + 6 * scale, 9 * scale, 114 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnVel, TextFormat("Vel %dx (Debug)", static_cast<int>(wes.getVelocidad())),
             cardBg, blueCol, textMain, fHelper, mousePos) && !hayPopup) {
             wes.rotarVelocidad();
         }
 
-        Rectangle rBtnPaso = { rBtnVel.x + rBtnVel.width + 7 * scale, 9 * scale, 116 * scale, 36 * scale };
-        if (DrawBtn(fontBold, rBtnPaso, "+1 Paso Debug",
+        Rectangle rBtnPaso = { rBtnVel.x + rBtnVel.width + 6 * scale, 9 * scale, 128 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnPaso, "+1 Paso (Debug)",
             (!wes.esModoAutomatico() || wes.estaPausado()) ? amberCol : cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup) {
             wes.avanzarPasoManual();
         }
@@ -518,7 +518,7 @@ int main() {
             if (!hayPopup && (DrawBtn(fontBold, rBtnReg, "INGRESAR A CINTA", greenCol, WHITE, WHITE, fBody, mousePos) || IsKeyPressed(KEY_ENTER))) {
                 registrar();
             }
-            if (!hayPopup && DrawBtn(fontBold, rBtnRaf, "+ Rafaga 5", blueCol, WHITE, WHITE, fBody, mousePos)) {
+            if (!hayPopup && DrawBtn(fontBold, rBtnRaf, "+ Rafaga 5 (Debug)", blueCol, WHITE, WHITE, fBody, mousePos)) {
                 wes.inyectarRafagaPedidos(5);
                 msgEntrada = "Se generaron 5 repuestos variados en la cinta.";
                 colMsgEntrada = GetColor(0x81C784FF);
@@ -555,7 +555,7 @@ int main() {
             }
 
             if (DrawBtn(fontBold, { rCintaBox.x + 12 * scale, rCintaBox.y + 100 * scale, rCintaBox.width - 24 * scale, 36 * scale },
-                "Enviar Primero de la Cinta a su Estanteria ->", blueCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                "Enviar Primero a Estanteria -> (Debug)", blueCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
                 wes.forzarAlmacenamientoManual();
             }
 
@@ -833,7 +833,7 @@ int main() {
             }
 
             if (DrawBtn(fontBold, { rLeft.x + 16 * scale, rLeft.y + rLeft.height - 54 * scale, leftW - 32 * scale, 42 * scale },
-                "Enviar Proximo Repuesto a Linea ->", blueCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
+                "Enviar Proximo a Linea -> (Debug)", blueCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
                 wes.forzarDespachoCimaMonticulo();
             }
 
@@ -939,7 +939,7 @@ int main() {
             DrawRectangleRoundedLines(rAud, 0.02f, 6, borderCol);
 
             float stW = (bodyW - 50 * scale) / 4.0f;
-            const char* stNames[4] = { "Buscador de Repuestos", "Catalogo Completo", "Demoras y Pedidos", "Ajustes y Registro" };
+            const char* stNames[4] = { "Buscador de Repuestos", "Catalogo Completo", "Demoras y Pedidos", "Ajustes (Debug)" };
             for (int s = 0; s < 4; s++) {
                 Rectangle rS = { rAud.x + 14 * scale + s * (stW + 7 * scale), rAud.y + 12 * scale, stW, 36 * scale };
                 if (DrawBtn(fontBold, rS, stNames[s], static_cast<int>(tabAud) == s ? blueCol : cardBg,
@@ -1112,18 +1112,18 @@ int main() {
                 }
 
                 if (DrawBtn(fontBold, { rAud.x + 18 * scale, subY + 86 * scale, colW, 42 * scale },
-                    manager.esModoTiempoReal() ? "Reloj: MODO REAL (2 min)" : "Reloj: MODO DEMO (16 seg)",
+                    manager.esModoTiempoReal() ? "Reloj: REAL 2m (Debug)" : "Reloj: DEMO 16s (Debug)",
                     blueCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
                     manager.alternarModoTiempo(wes.getTiempoSimulado());
                 }
 
                 if (DrawBtn(fontBold, { rAud.x + 18 * scale, subY + 142 * scale, colW, 42 * scale },
-                    "Reiniciar Inventario y CSV", redCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
+                    "Reiniciar Inventario y CSV (Debug)", redCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
                     confirmarReset = true;
                 }
 
                 float lx = rAud.x + 32 * scale + colW;
-                DrawTextClean(fontBold, "ULTIMOS MOVIMIENTOS:", { lx, subY }, fBody, GetColor(0xFFD54FFF));
+                DrawTextClean(fontBold, "REGISTRO DE EVENTOS (Debug):", { lx, subY }, fBody, GetColor(0xFFD54FFF));
                 Rectangle rLogArea = { lx, subY + 26 * scale, logW, bodyH - 110 * scale };
                 BeginScissorMode(static_cast<int>(rLogArea.x), static_cast<int>(rLogArea.y),
                                  static_cast<int>(rLogArea.width), static_cast<int>(rLogArea.height));
