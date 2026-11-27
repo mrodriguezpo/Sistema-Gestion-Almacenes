@@ -180,7 +180,7 @@ int main() {
     if (fontReg.texture.id > 0) SetTextureFilter(fontReg.texture, TEXTURE_FILTER_BILINEAR);
     if (fontBold.texture.id > 0) SetTextureFilter(fontBold.texture, TEXTURE_FILTER_BILINEAR);
 
-    WarehouseManager manager(3, 18, 3);
+    WarehouseManager manager(3, 300, 3);
     manager.cargarDesdeCSV("data/inventario.csv", 0.0);
     WESController wes(manager);
     if (manager.getCatalogoGlobal().empty()) {
@@ -584,10 +584,14 @@ int main() {
                 float bxW = (rRkResumen.width - 24 * scale - (maxBoxes - 1) * 5 * scale) / maxBoxes;
                 for (int b = 0; b < maxBoxes; b++) {
                     Rectangle rBx = { rRkResumen.x + 12 * scale + b * (bxW + 5 * scale), ry + 22 * scale, bxW, rowRkH - 30 * scale };
+                    bool esOverflow = (b == maxBoxes - 1 && static_cast<int>(vRk.size()) > maxBoxes);
                     bool occ = (b < static_cast<int>(vRk.size()));
-                    DrawRectangleRounded(rBx, 0.16f, 4, occ ? cCat : headerBg);
+                    DrawRectangleRounded(rBx, 0.16f, 4, occ ? (esOverflow ? amberCol : cCat) : headerBg);
                     DrawRectangleRoundedLines(rBx, 0.16f, 4, occ ? WHITE : borderCol);
-                    if (occ) {
+                    if (esOverflow) {
+                        DrawTextClean(fontBold, TextFormat("+%d", static_cast<int>(vRk.size()) - (maxBoxes - 1)),
+                            { rBx.x + 6 * scale, rBx.y + 6 * scale }, 11.5f * scale, WHITE);
+                    } else if (occ) {
                         DrawTextClean(fontBold, TextFormat("#%d", vRk[b].id), { rBx.x + 4 * scale, rBx.y + 6 * scale }, 11.5f * scale, WHITE);
                     }
                 }
@@ -682,24 +686,41 @@ int main() {
                 DrawRectangleRounded(rE, 0.08f, 6, cardBg);
                 DrawRectangleRoundedLines(rE, 0.08f, 6, cCat);
 
-                DrawTextClean(fontBold, TextFormat("Estanteria %s", catNom.c_str()), { rE.x + 14 * scale, rE.y + 10 * scale }, fBody, cCat);
-                DrawTextClean(fontBold, TextFormat("Ocupado: %d  |  Libre: %d", ocup, std::max(0, cap - ocup)),
-                    { rE.x + rE.width - 210 * scale, rE.y + 10 * scale }, fHelper, textMain);
+                const char* tituloEst = (c == 1)
+                    ? "Estanteria Delicado (Compactos - 60%)"
+                    : ((c == 2) ? "Estanteria Pesado (Grandes - 25%)"
+                                : "Estanteria Irregular (Voluminosos - 15%)");
+                DrawTextClean(fontBold, tituloEst, { rE.x + 14 * scale, rE.y + 10 * scale }, fBody, cCat);
+                DrawTextClean(fontBold, TextFormat("Ocupado: %d / %d  |  Libre: %d", ocup, cap, std::max(0, cap - ocup)),
+                    { rE.x + rE.width - 250 * scale, rE.y + 10 * scale }, fHelper, textMain);
 
-                // Dibujar casillas reales de esa estanteria (hasta 6 casillas visibles en fila)
+                // Barra de ocupacion proporcional al volumen real de la estanteria
+                float ratioEst = (cap > 0) ? std::clamp(static_cast<float>(ocup) / static_cast<float>(cap), 0.0f, 1.0f) : 0.0f;
+                Rectangle rBarBg = { rE.x + 14 * scale, rE.y + 34 * scale, rE.width - 28 * scale, 8 * scale };
+                DrawRectangleRounded(rBarBg, 0.5f, 4, headerBg);
+                if (ratioEst > 0.0f) {
+                    Rectangle rBarFill = { rBarBg.x, rBarBg.y, std::max(6 * scale, rBarBg.width * ratioEst), rBarBg.height };
+                    DrawRectangleRounded(rBarFill, 0.5f, 4, cCat);
+                }
+
+                // Dibujar fila didactica de los primeros repuestos (hasta 6 casillas visibles, con indicador +N si hay mas)
                 auto vRk = manager.getCarrilRackVector(c);
                 int numCasillas = std::min(6, std::max(1, cap));
                 float casW = (rE.width - 28 * scale - (numCasillas - 1) * 6 * scale) / numCasillas;
                 for (int k = 0; k < numCasillas; k++) {
-                    Rectangle rCas = { rE.x + 14 * scale + k * (casW + 6 * scale), rE.y + 38 * scale, casW, estH - 50 * scale };
+                    Rectangle rCas = { rE.x + 14 * scale + k * (casW + 6 * scale), rE.y + 48 * scale, casW, estH - 58 * scale };
+                    bool esOverflow = (k == numCasillas - 1 && static_cast<int>(vRk.size()) > numCasillas);
                     bool lleno = (k < static_cast<int>(vRk.size()));
-                    DrawRectangleRounded(rCas, 0.16f, 4, lleno ? cCat : headerBg);
+                    DrawRectangleRounded(rCas, 0.16f, 4, lleno ? (esOverflow ? amberCol : cCat) : headerBg);
                     DrawRectangleRoundedLines(rCas, 0.16f, 4, lleno ? WHITE : borderCol);
-                    if (lleno) {
+                    if (esOverflow) {
+                        DrawTextClean(fontBold, TextFormat("+%d mas", static_cast<int>(vRk.size()) - (numCasillas - 1)),
+                            { rCas.x + 6 * scale, rCas.y + 10 * scale }, fHelper, WHITE);
+                    } else if (lleno) {
                         DrawTextClean(fontBold, TextFormat("#%d", vRk[k].id), { rCas.x + 6 * scale, rCas.y + 6 * scale }, fHelper, WHITE);
                         DrawTextClean(fontReg, vRk[k].zonaDestino.substr(5).c_str(), { rCas.x + 6 * scale, rCas.y + 24 * scale }, 11.5f * scale, WHITE);
                     } else {
-                        DrawTextClean(fontReg, "Libre", { rCas.x + 8 * scale, rCas.y + 14 * scale }, 11.5f * scale, textSub);
+                        DrawTextClean(fontReg, "Libre", { rCas.x + 8 * scale, rCas.y + 12 * scale }, 11.5f * scale, textSub);
                     }
                 }
             }

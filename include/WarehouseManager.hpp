@@ -57,7 +57,7 @@ private:
     void ejecutarViajeRobot(int idxRobot, bool fuePorTimeout, std::string& msgEvento);
 
 public:
-    WarehouseManager(int cantidadRobots = 3, int capacidadMaximaRack = 18, int capMaxRobot = 3);
+    WarehouseManager(int cantidadRobots = 3, int capacidadMaximaRack = 300, int capMaxRobot = 3);
 
     bool actualizarSimulacion(double tiempoActual, std::string& msgEvento);
 

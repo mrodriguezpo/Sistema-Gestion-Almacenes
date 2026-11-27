@@ -669,9 +669,14 @@ int WarehouseManager::getCantidadEnCarril(int idCarril) const {
 }
 
 int WarehouseManager::getCapacidadPorCarril(int idCarril) const {
-    int base = std::max(1, capacidadRack / 3);
-    int resto = std::max(0, capacidadRack - base * 3);
-    return (idCarril == 3) ? (base + resto) : base;
+    if (capacidadRack <= 3) return 1;
+    int capIrregular = std::max(1, (capacidadRack * 15) / 100); // 15%: voluminosos/asimetricos (45 en 300)
+    int capPesado    = std::max(1, (capacidadRack * 25) / 100); // 25%: grandes/pesados (75 en 300)
+    int capDelicado  = std::max(1, capacidadRack - capPesado - capIrregular); // 60%: compactos (180 en 300)
+
+    if (idCarril == 1) return capDelicado;
+    if (idCarril == 2) return capPesado;
+    return capIrregular;
 }
 
 int WarehouseManager::getEspaciosLibresCarril(int idCarril) const {
@@ -863,7 +868,10 @@ bool WarehouseManager::cargarDesdeCSV(const std::string& rutaArchivo, double tie
 
                 if (!sRobots.empty()) totalRobots = std::max(1, std::stoi(sRobots));
                 if (!sCapBot.empty()) capacidadRobotDefault = std::max(1, std::stoi(sCapBot));
-                if (!sCapRack.empty()) capacidadRack = std::max(3, std::stoi(sCapRack));
+                if (!sCapRack.empty()) {
+                    int capLeida = std::stoi(sCapRack);
+                    capacidadRack = (capLeida <= 20) ? 300 : std::max(3, capLeida);
+                }
 
                 flotaRobots.clear();
                 for (int i = 0; i < totalRobots; i++) {
