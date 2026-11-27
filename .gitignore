@@ -361,3 +361,7 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# CMake build outputs and runtime telemetry
+build/
+data/wes_metrics.json

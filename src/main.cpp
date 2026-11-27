@@ -1,11 +1,10 @@
 /**
  * @file main.cpp
- * @brief Punto de entrada principal y capa de presentación gráfica (GUI) del Smart Warehouse System.
- * @details Este archivo implementa la interfaz gráfica de usuario utilizando la librería Raylib.
- *          Gestiona la renderización en tiempo real, la detección de eventos de mouse y teclado,
- *          el escalado dinámico de pantalla y las ventanas modales para las 13 funcionalidades.
- * @author Tu Nombre / Proyecto Estructuras de Datos
- * @date 2026
+ * @brief Interfaz KISS en Raylib para Almacen de Repuestos Automotrices (5 Submenus).
+ * @details - Inicia en pantalla completa sin bordes; ESC sale de pantalla completa (o cierra popup activo).
+ *          - Visualizacion didactica limpia de filas de cinta/estanteria, columna apilada de reversion
+ *            y diagrama jerarquico de proximo despacho sin jerga tecnica de estructuras.
+ *          - 5 submenus: Entrada, Almacen (robots y estadisticas), Salida (repartidores por zona), Mapa y Auditoria.
  */
 
 #define NOGDI
@@ -15,9 +14,13 @@
 #include <string>
 #include <cstring>
 #include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <cctype>
+#include <algorithm>
 #include "WarehouseManager.hpp"
+#include "WESController.hpp"
 
- // Prevención de conflictos de macros entre Windows API y Raylib
 #if defined(DrawText)
 #undef DrawText
 #endif
@@ -28,906 +31,1243 @@
 #undef DrawText
 #endif
 
-/**
- * @brief Función auxiliar para dibujar texto nítido usando fuentes personalizadas en Raylib.
- * @param font Fuente cargada (Font) a utilizar.
- * @param text Cadena de caracteres a renderizar en pantalla.
- * @param position Vector2 con las coordenadas (X, Y) de origen del texto.
- * @param fontSize Tamaño de la tipografía en píxeles.
- * @param color Color del texto en formato Raylib Color.
- * @param spacing Espaciado entre caracteres (por defecto 1.0f).
- */
-void DrawTextClean(Font font, const char* text, Vector2 position, float fontSize, Color color, float spacing = 1.0f) {
-    DrawTextEx(font, text, position, fontSize, spacing, color);
+static void DrawTextClean(Font font, const char* text, Vector2 pos, float fontSize, Color color) {
+    DrawTextEx(font, text, pos, fontSize, 1.0f, color);
 }
 
-/**
- * @enum ModalActivo
- * @brief Identificadores de estado para controlar la ventana emergente (modal) visible en pantalla.
- */
-enum ModalActivo {
-    NINGUNO,             /**< No hay ninguna ventana modal abierta (pantalla principal activa). */
-    MODAL_REGISTRO,      /**< [1] Formulario de registro individual de pedidos. */
-    MODAL_ALERTA_RACK,   /**< [2] Advertencia de prioridad al almacenar en Rack. */
-    MODAL_BATCH,         /**< [4] Ventana de despacho por lotes. */
-    MODAL_TRACKING,      /**< [6] Búsqueda y rastreo de expedientes por ID. */
-    MODAL_INVENTARIO,    /**< [7] Catálogo global con paginación y parámetros activos. */
-    MODAL_SIMULACION,    /**< [8] Generador masivo de datos aleatorios. */
-    MODAL_DASHBOARD,     /**< [9] Métricas KPIs y estado de flota de robots. */
-    MODAL_CONFIG,        /**< [10] Reconfiguración de parámetros del sistema. */
-    MODAL_BORRAR_CSV,    /**< [12] Confirmación de borrado de historial persistente. */
-    MODAL_GUIA_AYUDA     /**< [?] Guía completa de comandos y accesos rápidos. */
+static bool DrawBtn(Font font, Rectangle rect, const char* label, Color bg, Color border, Color textCol, float fontSize, Vector2 mousePos) {
+    bool hovered = CheckCollisionPointRec(mousePos, rect);
+    Color drawBg = hovered ? ColorBrightness(bg, 0.16f) : bg;
+    DrawRectangleRounded(rect, 0.16f, 6, drawBg);
+    DrawRectangleRoundedLines(rect, 0.16f, 6, hovered ? WHITE : border);
+
+    Vector2 ts = MeasureTextEx(font, label, fontSize, 1.0f);
+    float tx = rect.x + (rect.width - ts.x) * 0.5f;
+    float ty = rect.y + (rect.height - ts.y) * 0.5f;
+    if (tx < rect.x + 6.0f) tx = rect.x + 6.0f;
+    DrawTextClean(font, label, { tx, ty }, fontSize, textCol);
+
+    return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+}
+
+static Color GetCatColor(const std::string& cat) {
+    if (cat == "Delicado") return GetColor(0x00ACC1FF);
+    if (cat == "Pesado")   return GetColor(0xFB8C00FF);
+    if (cat == "Experto")  return GetColor(0xFDD835FF);
+    return GetColor(0x9C27B0FF);
+}
+
+static Color GetPrioColor(int prio) {
+    if (prio == 3) return GetColor(0xE53935FF);
+    if (prio == 2) return GetColor(0xFFB300FF);
+    return GetColor(0x1E88E5FF);
+}
+
+static const char* GetPrioNombre(int prio) {
+    if (prio == 3) return "Urgente";
+    if (prio == 2) return "Prioritario";
+    return "Normal";
+}
+
+static Color GetZonaColor(const std::string& zona) {
+    if (zona == "Zona Norte")  return GetColor(0x26A69AFF);
+    if (zona == "Zona Centro") return GetColor(0x42A5F5FF);
+    return GetColor(0xAB47BCFF);
+}
+
+static int ExtraerIdDeTexto(const std::string& txt) {
+    std::string digitos;
+    bool leyendo = false;
+    for (unsigned char c : txt) {
+        if (std::isdigit(c)) {
+            digitos += static_cast<char>(c);
+            leyendo = true;
+        } else if (leyendo) {
+            break;
+        }
+    }
+    if (digitos.empty()) return -1;
+    try { return std::stoi(digitos); } catch (...) { return -1; }
+}
+
+static void CapturarTexto(char* buf, size_t maxLen, bool soloNumeros) {
+    int k = GetCharPressed();
+    while (k > 0) {
+        size_t len = strlen(buf);
+        if (len < maxLen) {
+            bool valido = soloNumeros ? (k >= '0' && k <= '9') : (k >= 32 && k <= 125);
+            if (valido) {
+                buf[len] = static_cast<char>(k);
+                buf[len + 1] = '\0';
+            }
+        }
+        k = GetCharPressed();
+    }
+    if (IsKeyPressed(KEY_BACKSPACE)) {
+        size_t len = strlen(buf);
+        if (len > 0) buf[len - 1] = '\0';
+    }
+}
+
+static bool EstaEnPantallaCompleta() {
+    return IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) || IsWindowFullscreen();
+}
+
+static void SalirDePantallaCompleta() {
+    if (IsWindowFullscreen()) {
+        ToggleFullscreen();
+    } else if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)) {
+        ToggleBorderlessWindowed();
+    }
+    int mon = GetCurrentMonitor();
+    int mw = GetMonitorWidth(mon);
+    int mh = GetMonitorHeight(mon);
+    int winW = 1100;
+    int winH = 700;
+    SetWindowSize(winW, winH);
+    if (mw >= winW && mh >= winH) {
+        Vector2 mPos = GetMonitorPosition(mon);
+        SetWindowPosition(static_cast<int>(mPos.x) + (mw - winW) / 2,
+                          static_cast<int>(mPos.y) + (mh - winH) / 2);
+    }
+}
+
+static void AlternarPantallaCompleta() {
+    if (EstaEnPantallaCompleta()) {
+        SalirDePantallaCompleta();
+    } else {
+        ToggleBorderlessWindowed();
+    }
+}
+
+enum SubmenuPrincipal {
+    MENU_ENTRADA = 0,
+    MENU_ALMACEN = 1,
+    MENU_SALIDA = 2,
+    MENU_MAPA = 3,
+    MENU_AUDITORIA = 4
 };
 
-/**
- * @brief Función principal que ejecuta el ciclo de vida del programa y la interfaz gráfica.
- * @return int Estado de salida del programa (0 para ejecución exitosa).
- */
-int main() {
-    // Permite que la ventana sea redimensionable por el usuario
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
-    InitWindow(1280, 720, "Smart Warehouse - Sistema de Gestion de Almacen");
-    SetTargetFPS(60);
+enum SubtabAuditoria {
+    AUD_BUSCADOR = 0,
+    AUD_CATALOGO = 1,
+    AUD_DEMORAS = 2,
+    AUD_AJUSTES = 3
+};
 
-    // Anula la tecla ESC para evitar que cierre la aplicación accidentalmente
+int main() {
+    srand(static_cast<unsigned int>(time(NULL)));
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
+    InitWindow(1100, 700, "Smart Warehouse - Repuestos Automotrices");
+    SetWindowMinSize(1100, 700);
+    SetTargetFPS(60);
     SetExitKey(KEY_NULL);
 
-    // ------------------- CARGA Y CONFIGURACIÓN DE FUENTE -------------------
-    /**
-     * Carga de la fuente tipográfica Arial desde la carpeta assets/ con soporte multi-ruta.
-     * Se genera en tamaño HD (48px) y se aplica filtro bilineal para suavizado de bordes.
-     */
-    Font customFont;
-    if (FileExists("assets/arial.ttf")) {
-        customFont = LoadFontEx("assets/arial.ttf", 48, NULL, 0);
-    }
-    else if (FileExists("assets/arial")) {
-        customFont = LoadFontEx("assets/arial", 48, NULL, 0);
-    }
-    else if (FileExists("../assets/arial.ttf")) {
-        customFont = LoadFontEx("../assets/arial.ttf", 48, NULL, 0);
-    }
-    else {
-        customFont = GetFontDefault(); // Fuente de respaldo en caso de ausencia
+    // Iniciar siempre en pantalla completa sin bordes
+    if (!EstaEnPantallaCompleta()) {
+        ToggleBorderlessWindowed();
     }
 
-    if (customFont.texture.id > 0) {
-        SetTextureFilter(customFont.texture, TEXTURE_FILTER_BILINEAR);
+    Font fontReg, fontBold;
+    if (FileExists("assets/arial.ttf")) fontReg = LoadFontEx("assets/arial.ttf", 48, NULL, 0);
+    else if (FileExists("../assets/arial.ttf")) fontReg = LoadFontEx("../assets/arial.ttf", 48, NULL, 0);
+    else fontReg = GetFontDefault();
+
+    if (FileExists("assets/arialbd.ttf")) fontBold = LoadFontEx("assets/arialbd.ttf", 48, NULL, 0);
+    else if (FileExists("../assets/arialbd.ttf")) fontBold = LoadFontEx("../assets/arialbd.ttf", 48, NULL, 0);
+    else fontBold = fontReg;
+
+    if (fontReg.texture.id > 0) SetTextureFilter(fontReg.texture, TEXTURE_FILTER_BILINEAR);
+    if (fontBold.texture.id > 0) SetTextureFilter(fontBold.texture, TEXTURE_FILTER_BILINEAR);
+
+    WarehouseManager manager(3, 18, 3);
+    manager.cargarDesdeCSV("data/inventario.csv", 0.0);
+    WESController wes(manager);
+    if (manager.getCatalogoGlobal().empty()) {
+        wes.inyectarRafagaPedidos(6);
     }
 
-    // ------------------- INICIALIZACIÓN DEL BACKEND -------------------
-    // Instancia del gestor (3 robots iniciales, capacidad 10 en Rack, capacidad 3 por robot)
-    WarehouseManager manager(3, 10, 3);
-    manager.cargarDesdeCSV("data/inventario.csv"); // Carga previa de datos si el archivo existe
+    SubmenuPrincipal menuActual = MENU_ENTRADA;
+    SubtabAuditoria tabAud = AUD_BUSCADOR;
+    bool mostrarGuia = false;
+    bool confirmarReset = false;
+    int lineaMiniMenu = 0; // 0 = cerrado, 1..3 = mini-menu abierto del repartidor
+    int urgenciaRepartidor = 3;
+    bool salir = false;
 
-    // Variables de control de interfaz
-    ModalActivo modal = NINGUNO;
-    bool salirDelPrograma = false;
+    // Estado de Entrada
+    char bufInID[12] = "";
+    snprintf(bufInID, sizeof(bufInID), "%d", manager.obtenerSiguienteIdLibre(1001));
+    char bufInDesc[48] = "";
+    int campoEntrada = 1; // 0 = ID, 1 = Repuesto
+    int catSel = 0;       // 0: Delicado, 1: Pesado, 2: Irregular
+    int zonaSel = 0;      // 0: Zona Norte, 1: Zona Centro, 2: Zona Sur
+    int sectorSel = 0;    // 0: Sector A, 1: Sector B, 2: Sector C
+    const char* cats[3] = { "Delicado", "Pesado", "Irregular" };
+    const char* zonas[3] = { "Zona Norte", "Zona Centro", "Zona Sur" };
+    const char* sectores[3] = { "Sector A", "Sector B", "Sector C" };
+    std::string msgEntrada = "";
+    Color colMsgEntrada = GREEN;
 
-    // Buffers de texto para captura de entradas en formularios
-    char bufID[16] = "", bufDesc[64] = "", bufBatch[16] = "", bufTrack[16] = "", bufSim[16] = "";
-    char bufRobots[16] = "", bufCapBot[16] = "", bufCapRack[16] = "";
-    int prioSel = 2, campoActivo = 0;
-    int paginaCat = 0;    // Índice de página para el Catálogo Global [7]
-    int paginaRobots = 0; // Índice de página para la lista de Robots [9]
+    // Estado de Salida
+    std::string msgSalida = "";
+    Color colMsgSalida = GREEN;
 
-    std::string msgEstado = "Sistema listo. Presione [7] para Inventario o [9] para Dashboard KPIs.";
-    Color colEstado = GetColor(0x90A4AEFF);
-    float timerCursor = 0.0f; // Temporizador para parpadeo de cursor de texto
-    std::string msgModalErr = "";
+    // Estado de Auditoria
+    char bufAudBusq[32] = "";
+    bool focusAudBusq = true;
+    int paginaCat = 0;
+    int paginaInc = 0;
+    Pedido pedEncontrado;
+    int posEnCola = -1;
+    bool hayResultadoBusq = false;
+    bool busqSinResultado = false;
+    RegistroIncidencia incEncontrada;
+    bool hayIncEncontrada = false;
 
-    // Estructuras de almacenamiento temporal para el módulo de tracking
-    Pedido trackingPedido;
-    int trackingProfundidad = -1;
-    bool trackingEncontrado = false;
+    char bufCfgCap[12] = "";
+    snprintf(bufCfgCap, sizeof(bufCfgCap), "%d", manager.getCapacidadRack());
+    bool focusCfgCap = false;
 
-    // ------------------- PALETA DE COLORES INDUSTRIAL DARK -------------------
-    Color bgDark = GetColor(0x181A1FFF);
-    Color headerBg = GetColor(0x21252BFF);
-    Color panelBg = GetColor(0x1E222BFF);
-    Color cardBg = GetColor(0x282C34FF);
-    Color borderColor = GetColor(0x3E4451FF);
-    Color textPrimary = GetColor(0xABB2BFFF);
-    Color textMuted = GetColor(0x7F848EFF);
-    Color accentBlue = GetColor(0x4C7D9AFF);
-    Color accentGreen = GetColor(0x3B7A57FF);
-    Color accentAmber = GetColor(0xB07D30FF);
-    Color accentRed = GetColor(0x9E3B3BFF);
+    float timerCursor = 0.0f;
 
-    // ------------------- BUCLE PRINCIPAL DE RENDERIZADO -------------------
-    while (!WindowShouldClose() && !salirDelPrograma) {
-        int screenWidth = GetScreenWidth();
-        int screenHeight = GetScreenHeight();
-        timerCursor += GetFrameTime();
+    Color bgDark    = GetColor(0x11141BFF);
+    Color headerBg  = GetColor(0x191E2AFF);
+    Color panelBg   = GetColor(0x161B26FF);
+    Color cardBg    = GetColor(0x202736FF);
+    Color borderCol = GetColor(0x323E52FF);
+    Color textMain  = GetColor(0xF1F5F9FF);
+    Color textSub   = GetColor(0x94A3B8FF);
+    Color blueCol   = GetColor(0x1E88E5FF);
+    Color greenCol  = GetColor(0x2E7D32FF);
+    Color amberCol  = GetColor(0xEF6C00FF);
+    Color redCol    = GetColor(0xC62828FF);
 
-        // Cálculo de escala proporcional para fuentes y contenedores
-        float scaleY = (float)screenHeight / 720.0f;
-        float scaleX = (float)screenWidth / 1280.0f;
-        float scale = (scaleY < scaleX) ? scaleY : scaleX;
-        if (scale < 0.85f) scale = 0.85f;
+    while (!WindowShouldClose() && !salir) {
+        float dt = GetFrameTime();
+        timerCursor += dt;
+        bool cursorVis = (static_cast<int>(timerCursor * 2.4f) % 2 == 0);
 
-        float fontTitle = 20.0f * scale;
-        float fontSubtitle = 14.0f * scale;
-        float fontBody = 13.0f * scale;
-        float fontSmall = 11.0f * scale;
+        int sw = GetScreenWidth();
+        int sh = GetScreenHeight();
+        float scale = std::min(static_cast<float>(sw) / 1100.0f, static_cast<float>(sh) / 700.0f);
+        if (scale < 0.92f) scale = 0.92f;
 
-        // Botones superiores de la barra de título
-        float btnHeight = 34.0f * scale;
-        Rectangle recBtnGuia = { (float)screenWidth - (220.0f * scale), 12.0f * scale, 105.0f * scale, btnHeight };
-        Rectangle recBtnSalir = { (float)screenWidth - (105.0f * scale), 12.0f * scale, 90.0f * scale, btnHeight };
+        float fHero   = 23.0f * scale;
+        float fTitle  = 18.5f * scale;
+        float fBody   = 15.5f * scale;
+        float fHelper = 13.5f * scale;
 
         Vector2 mousePos = GetMousePosition();
+        wes.actualizar(dt);
 
-        // Procesamiento de clics en la barra superior
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            if (CheckCollisionPointRec(mousePos, recBtnGuia)) modal = MODAL_GUIA_AYUDA;
-            if (CheckCollisionPointRec(mousePos, recBtnSalir)) salirDelPrograma = true;
+        // Gestion de tecla ESC y F11 (prioridad: cerrar popup -> salir de pantalla completa)
+        bool escConsumido = false;
+        if (IsKeyPressed(KEY_F11)) {
+            AlternarPantallaCompleta();
+        }
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            if (mostrarGuia) {
+                mostrarGuia = false;
+                escConsumido = true;
+            } else if (confirmarReset) {
+                confirmarReset = false;
+                escConsumido = true;
+            } else if (lineaMiniMenu > 0) {
+                lineaMiniMenu = 0;
+                escConsumido = true;
+            } else if (EstaEnPantallaCompleta()) {
+                SalirDePantallaCompleta();
+                escConsumido = true;
+            }
+        }
+        (void)escConsumido;
+
+        bool hayPopup = mostrarGuia || confirmarReset || (lineaMiniMenu > 0);
+        if (!hayPopup) {
+            if (IsKeyPressed(KEY_F1)) menuActual = MENU_ENTRADA;
+            if (IsKeyPressed(KEY_F2)) menuActual = MENU_ALMACEN;
+            if (IsKeyPressed(KEY_F3)) menuActual = MENU_SALIDA;
+            if (IsKeyPressed(KEY_F4)) menuActual = MENU_MAPA;
+            if (IsKeyPressed(KEY_F5)) menuActual = MENU_AUDITORIA;
+
+            bool escribiendo = (menuActual == MENU_ENTRADA) ||
+                               (menuActual == MENU_AUDITORIA && tabAud == AUD_BUSCADOR && focusAudBusq) ||
+                               (menuActual == MENU_AUDITORIA && tabAud == AUD_AJUSTES && focusCfgCap);
+            if (!escribiendo) {
+                if (IsKeyPressed(KEY_P)) wes.alternarPausa();
+                if (IsKeyPressed(KEY_A)) wes.alternarModoAutomatico();
+                if (IsKeyPressed(KEY_V)) wes.rotarVelocidad();
+                if (IsKeyPressed(KEY_SPACE)) wes.avanzarPasoManual();
+                if (IsKeyPressed(KEY_M)) wes.recargarTodosRobots();
+            }
         }
 
-        // ------------------- DETECCIÓN DE TECLAS DE ACCESO RÁPIDO -------------------
-        if (modal == NINGUNO) {
-            if (IsKeyPressed(KEY_F1) || IsKeyPressed(KEY_H)) modal = MODAL_GUIA_AYUDA;
-            if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1)) { modal = MODAL_REGISTRO; campoActivo = 0; msgModalErr = ""; }
-            if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2)) {
-                int pE = 0, pC = 0;
-                if (manager.requiereAlertaInteligente(pE, pC)) {
-                    modal = MODAL_ALERTA_RACK;
-                }
-                else {
-                    if (manager.procesarAlmacenamiento()) msgEstado = "[2] Paquete movido al Rack de Almacenamiento.";
-                    else msgEstado = "[!] Error: Recepcion vacia o Rack lleno.";
-                }
-            }
-            if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) {
-                if (manager.despacharARobot()) msgEstado = "[3] Pedido despachado a Robot.";
-                else msgEstado = "[!] Error: Rack vacio o Robots en recarga.";
-            }
-            if (IsKeyPressed(KEY_FOUR) || IsKeyPressed(KEY_KP_4)) { modal = MODAL_BATCH; bufBatch[0] = '\0'; msgModalErr = ""; }
-            if (IsKeyPressed(KEY_FIVE) || IsKeyPressed(KEY_KP_5)) {
-                if (manager.deshacerAccion()) msgEstado = "[5] Ultima accion del Rack revertida.";
-                else msgEstado = "[!] Nada que deshacer.";
-            }
-            if (IsKeyPressed(KEY_SIX) || IsKeyPressed(KEY_KP_6)) { modal = MODAL_TRACKING; trackingEncontrado = false; bufTrack[0] = '\0'; msgModalErr = ""; }
-            if (IsKeyPressed(KEY_SEVEN) || IsKeyPressed(KEY_KP_7)) { modal = MODAL_INVENTARIO; paginaCat = 0; }
-            if (IsKeyPressed(KEY_EIGHT) || IsKeyPressed(KEY_KP_8)) { modal = MODAL_SIMULACION; bufSim[0] = '\0'; msgModalErr = ""; }
-            if (IsKeyPressed(KEY_NINE) || IsKeyPressed(KEY_KP_9)) { modal = MODAL_DASHBOARD; paginaRobots = 0; }
-            if (IsKeyPressed(KEY_ZERO) || IsKeyPressed(KEY_KP_0)) {
-                modal = MODAL_CONFIG;
-                campoActivo = 0;
-                msgModalErr = "";
-                snprintf(bufRobots, sizeof(bufRobots), "%d", manager.getTotalRobots());
-                snprintf(bufCapBot, sizeof(bufCapBot), "%d", manager.getCapacidadRobotDefault());
-                snprintf(bufCapRack, sizeof(bufCapRack), "%d", manager.getCapacidadRack());
-            }
-            if (IsKeyPressed(KEY_M)) {
-                int r = manager.recargarRobotsFueraDeServicio();
-                msgEstado = "[11] Mantenimiento: " + std::to_string(r) + " robots recargados a Disponibles.";
-            }
-            if (IsKeyPressed(KEY_X)) modal = MODAL_BORRAR_CSV;
-        }
-
-        // ------------------- DIBUJO DE PANTALLA PRINCIPAL -------------------
         BeginDrawing();
         ClearBackground(bgDark);
 
-        // Renderizado del encabezado
-        float headerH = 58.0f * scale;
-        DrawRectangle(0, 0, screenWidth, (int)headerH, headerBg);
-        DrawRectangle(0, (int)headerH - 2, screenWidth, 2, borderColor);
+        // =========================================================================
+        // 1. BARRA SUPERIOR GLOBAL
+        // =========================================================================
+        float headerH = 54.0f * scale;
+        DrawRectangle(0, 0, sw, static_cast<int>(headerH), headerBg);
+        DrawRectangle(0, static_cast<int>(headerH) - 2, sw, 2, borderCol);
 
-        DrawTextClean(customFont, "SMART WAREHOUSE", { 20.0f * scale, 12.0f * scale }, fontTitle, textPrimary, 1.2f);
-        DrawTextClean(customFont, msgEstado.c_str(), { 20.0f * scale, 36.0f * scale }, fontSmall, colEstado);
+        DrawTextClean(fontBold, "SMART WAREHOUSE", { 16 * scale, 14 * scale }, fHero, textMain);
 
-        // Botón [?] Guía
-        DrawRectangleRec(recBtnGuia, cardBg);
-        DrawRectangleLinesEx(recBtnGuia, 1.0f * scale, accentBlue);
-        DrawTextClean(customFont, "[?] Guia", { recBtnGuia.x + 14.0f * scale, recBtnGuia.y + 9.0f * scale }, fontSmall, textPrimary);
-
-        // Botón [X] Salir
-        DrawRectangleRec(recBtnSalir, cardBg);
-        DrawRectangleLinesEx(recBtnSalir, 1.0f * scale, accentRed);
-        DrawTextClean(customFont, "[X] Salir", { recBtnSalir.x + 14.0f * scale, recBtnSalir.y + 9.0f * scale }, fontSmall, textPrimary);
-
-        // Cálculo de dimensiones de la cuadrícula de paneles
-        int margin = (int)(15.0f * scale);
-        int topY = (int)(headerH + margin);
-        int topH = (int)((screenHeight - topY - margin * 2) * 0.58f);
-        int botY = topY + topH + margin;
-        int botH = screenHeight - botY - margin;
-        int colW = (screenWidth - margin * 4) / 3;
-
-        // PANEL 1: RECEPCIÓN (Cola Max-Heap)
-        DrawRectangleLines(margin, topY, colW, topH, borderColor);
-        DrawRectangle(margin, topY, colW, (int)(32 * scale), headerBg);
-        DrawTextClean(customFont, "1. RECEPCION (Max-Heap)", { (float)margin + 10 * scale, (float)topY + 8 * scale }, fontSubtitle, accentAmber);
-        auto cola = manager.getColaRecepcionVector();
-        for (size_t i = 0; i < cola.size() && i < 6; i++) {
-            int posY = topY + (int)(38 * scale) + (int)i * (int)(44 * scale);
-            DrawRectangle(margin + 10, posY, colW - 20, (int)(38 * scale), cardBg);
-            DrawRectangleLines(margin + 10, posY, colW - 20, (int)(38 * scale), borderColor);
-            DrawTextClean(customFont, TextFormat("#%d | %s | Prio:%d", cola[i].id, cola[i].descripcion.c_str(), cola[i].prioridad), { (float)margin + 15 * scale, (float)posY + 10 * scale }, fontBody, textPrimary);
+        float gx = 250 * scale;
+        Rectangle rBtnAuto = { gx, 9 * scale, 134 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnAuto, wes.esModoAutomatico() ? "MODO: AUTO" : "MODO: MANUAL",
+            wes.esModoAutomatico() ? greenCol : amberCol, borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
+            wes.alternarModoAutomatico();
         }
 
-        // PANEL 2: RACK VERTICAL (Pila LIFO)
-        int col2X = margin * 2 + colW;
-        DrawRectangleLines(col2X, topY, colW, topH, borderColor);
-        DrawRectangle(col2X, topY, colW, (int)(32 * scale), headerBg);
-        DrawTextClean(customFont, "2. RACK (Pila LIFO)", { (float)col2X + 10 * scale, (float)topY + 8 * scale }, fontSubtitle, accentBlue);
-        auto rack = manager.getRackVector();
-        for (size_t i = 0; i < rack.size() && i < 6; i++) {
-            int posY = topY + (int)(38 * scale) + (int)i * (int)(44 * scale);
-            Color rColor = (i == 0) ? GetColor(0x284236FF) : cardBg;
-            DrawRectangle(col2X + 10, posY, colW - 20, (int)(38 * scale), rColor);
-            DrawRectangleLines(col2X + 10, posY, colW - 20, (int)(38 * scale), (i == 0 ? accentGreen : borderColor));
-            DrawTextClean(customFont, TextFormat("#%d | %s", rack[i].id, rack[i].descripcion.c_str()), { (float)col2X + 15 * scale, (float)posY + 10 * scale }, fontBody, textPrimary);
+        Rectangle rBtnPausa = { rBtnAuto.x + rBtnAuto.width + 7 * scale, 9 * scale, 110 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnPausa, wes.estaPausado() ? "PAUSADO" : "ACTIVO",
+            wes.estaPausado() ? redCol : blueCol, borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
+            wes.alternarPausa();
         }
 
-        // PANEL 3: FLOTA DE ROBOTS (Round-Robin)
-        int col3X = margin * 3 + colW * 2;
-        Rectangle recPanelRobots = { (float)col3X, (float)topY, (float)colW, (float)topH };
-        if (modal == NINGUNO && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recPanelRobots)) {
-            modal = MODAL_DASHBOARD;
-            paginaRobots = 0;
+        Rectangle rBtnVel = { rBtnPausa.x + rBtnPausa.width + 7 * scale, 9 * scale, 84 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnVel, TextFormat("Vel: %dx", static_cast<int>(wes.getVelocidad())),
+            cardBg, blueCol, textMain, fHelper, mousePos) && !hayPopup) {
+            wes.rotarVelocidad();
         }
 
-        DrawRectangleLines(col3X, topY, colW, topH, borderColor);
-        DrawRectangle(col3X, topY, colW, (int)(32 * scale), headerBg);
-        DrawTextClean(customFont, "3. FLOTA ROBOTICA [9 Click]", { (float)col3X + 10 * scale, (float)topY + 8 * scale }, fontSubtitle, accentAmber);
+        Rectangle rBtnPaso = { rBtnVel.x + rBtnVel.width + 7 * scale, 9 * scale, 116 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnPaso, "+1 Paso Debug",
+            (!wes.esModoAutomatico() || wes.estaPausado()) ? amberCol : cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup) {
+            wes.avanzarPasoManual();
+        }
 
-        auto robots = manager.getFlotaRobots();
-        size_t totalBots = robots.size();
-        size_t maxBotsVisibles = 5;
-        size_t botsAMostrar = (totalBots < maxBotsVisibles) ? totalBots : maxBotsVisibles;
+        Rectangle rBtnSalir = { sw - 86 * scale, 9 * scale, 74 * scale, 36 * scale };
+        Rectangle rBtnGuia  = { rBtnSalir.x - 96 * scale, 9 * scale, 88 * scale, 36 * scale };
+        Rectangle rBtnFull  = { rBtnGuia.x - 116 * scale, 9 * scale, 108 * scale, 36 * scale };
+        if (DrawBtn(fontBold, rBtnFull, EstaEnPantallaCompleta() ? "[F11] Ventana" : "[F11] Full",
+            cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup) {
+            AlternarPantallaCompleta();
+        }
+        if (DrawBtn(fontBold, rBtnGuia, "[?] Ayuda", cardBg, blueCol, textMain, fHelper, mousePos) && !hayPopup) {
+            mostrarGuia = true;
+        }
+        if (DrawBtn(fontBold, rBtnSalir, "Salir", redCol, borderCol, WHITE, fHelper, mousePos)) {
+            salir = true;
+        }
 
-        float spaceAvail = topH - (42.0f * scale);
-        float cardGap = 5.0f * scale;
-        float cardH = (botsAMostrar > 0) ? (spaceAvail - (botsAMostrar - 1) * cardGap) / botsAMostrar : 60.0f * scale;
-        if (cardH > 68.0f * scale) cardH = 68.0f * scale;
+        // =========================================================================
+        // 2. BARRA DE 5 SUBMENUS DEDICADOS (KISS)
+        // =========================================================================
+        float tabY = headerH + 8 * scale;
+        float tabH = 44 * scale;
+        float pad = 12 * scale;
+        float tabW = (sw - pad * 6.0f) / 5.0f;
+        const char* titulosTabs[5] = {
+            "[F1] 1. ENTRADA",
+            "[F2] 2. ALMACEN",
+            "[F3] 3. SALIDA",
+            "[F4] 4. MAPA",
+            "[F5] 5. AUDITORIA"
+        };
 
-        for (size_t i = 0; i < botsAMostrar; i++) {
-            int posY = topY + (int)(36 * scale) + (int)i * (int)(cardH + cardGap);
-            Color stCol = (robots[i].estado == "Disponible") ? accentGreen : accentRed;
-            DrawRectangle(col3X + 10, posY, colW - 20, (int)cardH, cardBg);
-            DrawRectangleLines(col3X + 10, posY, colW - 20, (int)cardH, stCol);
-
-            if (cardH >= 50.0f * scale) {
-                DrawTextClean(customFont, robots[i].nombre.c_str(), { (float)col3X + 18 * scale, (float)posY + 4 * scale }, fontSubtitle, textPrimary);
-                DrawTextClean(customFont, TextFormat("Tanda: %d/%d | Acum: %d", robots[i].entregasActuales, robots[i].capacidadMaxima, robots[i].entregasTotalesAcumuladas), { (float)col3X + 18 * scale, (float)posY + 22 * scale }, fontSmall, textMuted);
-                DrawTextClean(customFont, TextFormat("Estado: %s", robots[i].estado.c_str()), { (float)col3X + 18 * scale, (float)posY + 38 * scale }, fontSmall, stCol);
-            }
-            else {
-                DrawTextClean(customFont, TextFormat("%s | %d/%d | %s", robots[i].nombre.c_str(), robots[i].entregasActuales, robots[i].capacidadMaxima, robots[i].estado.c_str()), { (float)col3X + 15 * scale, (float)posY + (cardH - 12 * scale) / 2.0f }, fontSmall, stCol);
+        for (int t = 0; t < 5; t++) {
+            Rectangle rTab = { pad + t * (tabW + pad), tabY, tabW, tabH };
+            bool activo = (static_cast<int>(menuActual) == t);
+            if (DrawBtn(fontBold, rTab, titulosTabs[t],
+                activo ? blueCol : cardBg, activo ? WHITE : borderCol, WHITE, fBody, mousePos) && !hayPopup) {
+                menuActual = static_cast<SubmenuPrincipal>(t);
             }
         }
 
-        if (totalBots > maxBotsVisibles) {
-            DrawTextClean(customFont, TextFormat("+ %d robots mas (Presione [9])", (int)(totalBots - maxBotsVisibles)), { (float)col3X + 18 * scale, (float)(topY + topH - 18 * scale) }, fontSmall, accentAmber);
+        float bodyY = tabY + tabH + 10 * scale;
+        float bodyH = sh - bodyY - 12 * scale;
+        float bodyW = sw - pad * 2.0f;
+
+        // =========================================================================
+        // SUBMENU 1: ENTRADA (REPUESTOS DE CARROS + CINTA HORIZONTAL + PILA VERTICAL)
+        // =========================================================================
+        if (menuActual == MENU_ENTRADA) {
+            float leftW = bodyW * 0.47f;
+            float rightW = bodyW - leftW - pad;
+
+            Rectangle rLeft = { pad, bodyY, leftW, bodyH };
+            Rectangle rRight = { pad + leftW + pad, bodyY, rightW, bodyH };
+            DrawRectangleRounded(rLeft, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rLeft, 0.02f, 6, borderCol);
+            DrawRectangleRounded(rRight, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rRight, 0.02f, 6, borderCol);
+
+            // --- PANEL IZQUIERDO: INGRESO DE REPUESTO ---
+            DrawTextClean(fontBold, "INGRESO DE REPUESTOS AUTOMOTRICES", { rLeft.x + 16 * scale, rLeft.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
+            DrawTextClean(fontReg, "Escanee el repuesto, su categoria fisica y la zona de envio.", { rLeft.x + 16 * scale, rLeft.y + 38 * scale }, fHelper, textSub);
+
+            DrawTextClean(fontBold, "ID del Repuesto:", { rLeft.x + 16 * scale, rLeft.y + 64 * scale }, fBody, textMain);
+            Rectangle rInID = { rLeft.x + 16 * scale, rLeft.y + 88 * scale, leftW - 148 * scale, 36 * scale };
+            Rectangle rBtnAutoID = { rInID.x + rInID.width + 10 * scale, rInID.y, 106 * scale, 36 * scale };
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, rInID) && !hayPopup) campoEntrada = 0;
+            DrawRectangleRec(rInID, campoEntrada == 0 ? cardBg : headerBg);
+            DrawRectangleLinesEx(rInID, 2.0f, campoEntrada == 0 ? blueCol : borderCol);
+            std::string sID = bufInID;
+            if (campoEntrada == 0 && cursorVis) sID += "|";
+            DrawTextClean(fontBold, sID.c_str(), { rInID.x + 10 * scale, rInID.y + 8 * scale }, fBody, textMain);
+
+            if (DrawBtn(fontBold, rBtnAutoID, "Auto ID", cardBg, blueCol, textMain, fHelper, mousePos) && !hayPopup) {
+                snprintf(bufInID, sizeof(bufInID), "%d", manager.obtenerSiguienteIdLibre(1001));
+            }
+
+            DrawTextClean(fontBold, "Nombre del Repuesto:", { rLeft.x + 16 * scale, rLeft.y + 132 * scale }, fBody, textMain);
+            Rectangle rInDesc = { rLeft.x + 16 * scale, rLeft.y + 156 * scale, leftW - 32 * scale, 36 * scale };
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, rInDesc) && !hayPopup) campoEntrada = 1;
+            DrawRectangleRec(rInDesc, campoEntrada == 1 ? cardBg : headerBg);
+            DrawRectangleLinesEx(rInDesc, 2.0f, campoEntrada == 1 ? blueCol : borderCol);
+            std::string sDesc = bufInDesc;
+            if (campoEntrada == 1 && cursorVis) sDesc += "|";
+            DrawTextClean(fontBold, sDesc.empty() ? "Ej: Motor, Perilla, Manguera, Puerta..." : sDesc.c_str(),
+                { rInDesc.x + 10 * scale, rInDesc.y + 8 * scale }, fHelper, sDesc.empty() ? textSub : textMain);
+
+            if (!hayPopup) {
+                if (IsKeyPressed(KEY_TAB)) campoEntrada = (campoEntrada == 0) ? 1 : 0;
+                if (campoEntrada == 0) CapturarTexto(bufInID, 8, true);
+                else CapturarTexto(bufInDesc, 36, false);
+            }
+
+            // Sugerencias en vivo del catalogo de repuestos
+            auto sugerencias = manager.sugerirProductos(bufInDesc, 4);
+            float sugY = rInDesc.y + 42 * scale;
+            float sugW = (leftW - 42 * scale) / 2.0f;
+            for (size_t i = 0; i < sugerencias.size() && i < 4; i++) {
+                float sxChip = rLeft.x + 16 * scale + (i % 2) * (sugW + 10 * scale);
+                float syChip = sugY + (i / 2) * 32 * scale;
+                Rectangle rChip = { sxChip, syChip, sugW, 28 * scale };
+                if (DrawBtn(fontReg, rChip, sugerencias[i].c_str(), GetColor(0x1E293BFF), blueCol, GetColor(0x90CAF9FF), fHelper, mousePos) && !hayPopup) {
+                    snprintf(bufInDesc, sizeof(bufInDesc), "%s", sugerencias[i].c_str());
+                    std::string catSug = WarehouseManager::sugerirCategoriaPorRepuesto(sugerencias[i]);
+                    if (catSug == "Delicado") catSel = 0;
+                    else if (catSug == "Pesado") catSel = 1;
+                    else catSel = 2;
+                }
+            }
+
+            // Categoria Fisica
+            float catY = sugY + 70 * scale;
+            DrawTextClean(fontBold, "Categoria Fisica:", { rLeft.x + 16 * scale, catY }, fBody, textMain);
+            float b3W = (leftW - 52 * scale) / 3.0f;
+            for (int c = 0; c < 3; c++) {
+                Rectangle rC = { rLeft.x + 16 * scale + c * (b3W + 10 * scale), catY + 22 * scale, b3W, 36 * scale };
+                if (DrawBtn(fontBold, rC, cats[c], catSel == c ? GetCatColor(cats[c]) : cardBg,
+                    catSel == c ? WHITE : borderCol, WHITE, fBody, mousePos) && !hayPopup) {
+                    catSel = c;
+                }
+            }
+
+            // Zona de Envio y Sector Cercano (sin urgencia en Entrada)
+            float znY = catY + 66 * scale;
+            DrawTextClean(fontBold, "Zona de Destino:", { rLeft.x + 16 * scale, znY }, fBody, textMain);
+            for (int z = 0; z < 3; z++) {
+                Rectangle rZ = { rLeft.x + 16 * scale + z * (b3W + 10 * scale), znY + 22 * scale, b3W, 34 * scale };
+                if (DrawBtn(fontBold, rZ, zonas[z], zonaSel == z ? GetZonaColor(zonas[z]) : cardBg,
+                    zonaSel == z ? WHITE : borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
+                    zonaSel = z;
+                }
+            }
+
+            float secY = znY + 64 * scale;
+            DrawTextClean(fontBold, "Sector de Entrega (Cercania):", { rLeft.x + 16 * scale, secY }, fBody, textMain);
+            for (int s = 0; s < 3; s++) {
+                Rectangle rS = { rLeft.x + 16 * scale + s * (b3W + 10 * scale), secY + 22 * scale, b3W, 32 * scale };
+                if (DrawBtn(fontBold, rS, sectores[s], sectorSel == s ? blueCol : cardBg,
+                    sectorSel == s ? WHITE : borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
+                    sectorSel = s;
+                }
+            }
+
+            if (!msgEntrada.empty()) {
+                DrawTextClean(fontBold, msgEntrada.c_str(), { rLeft.x + 16 * scale, secY + 62 * scale }, fHelper, colMsgEntrada);
+            }
+
+            float actY = rLeft.y + rLeft.height - 54 * scale;
+            float b2W = (leftW - 42 * scale) * 0.56f;
+            float b2W2 = (leftW - 42 * scale) - b2W;
+            Rectangle rBtnReg = { rLeft.x + 16 * scale, actY, b2W, 42 * scale };
+            Rectangle rBtnRaf = { rBtnReg.x + b2W + 10 * scale, actY, b2W2, 42 * scale };
+
+            auto registrar = [&]() {
+                if (strlen(bufInID) == 0 || strlen(bufInDesc) == 0) {
+                    msgEntrada = "Ingrese ID y nombre del repuesto.";
+                    colMsgEntrada = GetColor(0xFF8A80FF);
+                    return;
+                }
+                int idN = 0;
+                try { idN = std::stoi(bufInID); } catch (...) { idN = 0; }
+                if (idN <= 0) {
+                    msgEntrada = "El ID debe ser mayor que 0.";
+                    colMsgEntrada = GetColor(0xFF8A80FF);
+                    return;
+                }
+                // Urgencia inicial siempre base 1; la urgencia aplica en Salida
+                if (manager.registrarPedido(idN, bufInDesc, 1, cats[catSel], zonas[zonaSel], sectores[sectorSel])) {
+                    msgEntrada = "Repuesto #" + std::to_string(idN) + " agregado a cinta (" + std::string(zonas[zonaSel]) + ").";
+                    colMsgEntrada = GetColor(0x81C784FF);
+                    snprintf(bufInID, sizeof(bufInID), "%d", manager.obtenerSiguienteIdLibre(idN + 1));
+                    bufInDesc[0] = '\0';
+                } else {
+                    msgEntrada = "El ID #" + std::to_string(idN) + " ya existe.";
+                    colMsgEntrada = GetColor(0xFF8A80FF);
+                }
+            };
+
+            if (!hayPopup && (DrawBtn(fontBold, rBtnReg, "INGRESAR A CINTA", greenCol, WHITE, WHITE, fBody, mousePos) || IsKeyPressed(KEY_ENTER))) {
+                registrar();
+            }
+            if (!hayPopup && DrawBtn(fontBold, rBtnRaf, "+ Rafaga 5", blueCol, WHITE, WHITE, fBody, mousePos)) {
+                wes.inyectarRafagaPedidos(5);
+                msgEntrada = "Se generaron 5 repuestos variados en la cinta.";
+                colMsgEntrada = GetColor(0x81C784FF);
+            }
+
+            // --- PANEL DERECHO: VISUALIZACION DIDACTICA DE CINTA (COLA HORIZONTAL) Y REVERSION (PILA VERTICAL) ---
+            DrawTextClean(fontBold, "FLUJO DE RECEPCION Y REVERSION", { rRight.x + 16 * scale, rRight.y + 12 * scale }, fTitle, GetColor(0xFFB74DFF));
+
+            // 1) Cinta Horizontal (Cola visual: entra por la derecha, sale por la izquierda hacia estanteria)
+            Rectangle rCintaBox = { rRight.x + 16 * scale, rRight.y + 42 * scale, rightW - 32 * scale, 148 * scale };
+            DrawRectangleRounded(rCintaBox, 0.06f, 6, cardBg);
+            DrawRectangleRoundedLines(rCintaBox, 0.06f, 6, amberCol);
+
+            auto cintaVec = manager.getColaRecepcionVector();
+            DrawTextClean(fontBold, TextFormat("Cinta de Escaneo: %d en fila  (Sale primero ->)", static_cast<int>(cintaVec.size())),
+                { rCintaBox.x + 12 * scale, rCintaBox.y + 8 * scale }, fBody, textMain);
+
+            // Dibujar casillas horizontales de la fila de cinta
+            int slotsCinta = 5;
+            float slotCW = (rCintaBox.width - 24 * scale - (slotsCinta - 1) * 6 * scale) / slotsCinta;
+            float slotCY = rCintaBox.y + 36 * scale;
+            for (int i = 0; i < slotsCinta; i++) {
+                Rectangle rSlot = { rCintaBox.x + 12 * scale + i * (slotCW + 6 * scale), slotCY, slotCW, 52 * scale };
+                bool occ = (i < static_cast<int>(cintaVec.size()));
+                Color sCol = occ ? GetCatColor(cintaVec[i].categoria) : headerBg;
+                DrawRectangleRounded(rSlot, 0.16f, 4, sCol);
+                DrawRectangleRoundedLines(rSlot, 0.16f, 4, (i == 0 && occ) ? WHITE : borderCol);
+                if (occ) {
+                    DrawTextClean(fontBold, TextFormat("#%d", cintaVec[i].id), { rSlot.x + 8 * scale, rSlot.y + 6 * scale }, fHelper, WHITE);
+                    DrawTextClean(fontReg, cintaVec[i].categoria.substr(0, 4).c_str(), { rSlot.x + 8 * scale, rSlot.y + 26 * scale }, fHelper, WHITE);
+                } else {
+                    DrawTextClean(fontReg, "Libre", { rSlot.x + 12 * scale, rSlot.y + 16 * scale }, fHelper, textSub);
+                }
+            }
+
+            if (DrawBtn(fontBold, { rCintaBox.x + 12 * scale, rCintaBox.y + 100 * scale, rCintaBox.width - 24 * scale, 36 * scale },
+                "Enviar Primero de la Cinta a su Estanteria ->", blueCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                wes.forzarAlmacenamientoManual();
+            }
+
+            // 2) Parte inferior derecha dividida: Izq = Destino en 3 Estanterias | Der = Columna Apilada Vertical (Ultimo arriba)
+            float lowY = rCintaBox.y + rCintaBox.height + 12 * scale;
+            float lowH = rRight.y + rRight.height - lowY - 12 * scale;
+            float racksW = (rightW - 44 * scale) * 0.58f;
+            float pilaW  = (rightW - 44 * scale) - racksW;
+
+            // 3 Estanterias compactas como filas horizontales
+            Rectangle rRkResumen = { rRight.x + 16 * scale, lowY, racksW, lowH };
+            DrawRectangleRounded(rRkResumen, 0.05f, 6, cardBg);
+            DrawRectangleRoundedLines(rRkResumen, 0.05f, 6, borderCol);
+            DrawTextClean(fontBold, "Destino por Categoria:", { rRkResumen.x + 12 * scale, rRkResumen.y + 10 * scale }, fBody, textMain);
+
+            float rowRkH = (lowH - 48 * scale) / 3.0f;
+            for (int c = 1; c <= 3; c++) {
+                std::string nomCat = WarehouseManager::getNombreCategoriaCarril(c);
+                Color cCat = GetCatColor(nomCat);
+                float ry = rRkResumen.y + 38 * scale + (c - 1) * rowRkH;
+                DrawTextClean(fontBold, TextFormat("%s (%d/%d)", nomCat.c_str(), manager.getCantidadEnCarril(c), manager.getCapacidadPorCarril(c)),
+                    { rRkResumen.x + 12 * scale, ry }, fHelper, cCat);
+
+                auto vRk = manager.getCarrilRackVector(c);
+                int maxBoxes = 5;
+                float bxW = (rRkResumen.width - 24 * scale - (maxBoxes - 1) * 5 * scale) / maxBoxes;
+                for (int b = 0; b < maxBoxes; b++) {
+                    Rectangle rBx = { rRkResumen.x + 12 * scale + b * (bxW + 5 * scale), ry + 22 * scale, bxW, rowRkH - 30 * scale };
+                    bool occ = (b < static_cast<int>(vRk.size()));
+                    DrawRectangleRounded(rBx, 0.16f, 4, occ ? cCat : headerBg);
+                    DrawRectangleRoundedLines(rBx, 0.16f, 4, occ ? WHITE : borderCol);
+                    if (occ) {
+                        DrawTextClean(fontBold, TextFormat("#%d", vRk[b].id), { rBx.x + 4 * scale, rBx.y + 6 * scale }, 11.5f * scale, WHITE);
+                    }
+                }
+            }
+
+            // Visualizacion didactica vertical (Ultimo arriba) para Revertir Ultimo Ingreso
+            Rectangle rUndoBox = { rRkResumen.x + racksW + 12 * scale, lowY, pilaW, lowH };
+            DrawRectangleRounded(rUndoBox, 0.05f, 6, cardBg);
+            DrawRectangleRoundedLines(rUndoBox, 0.05f, 6, borderCol);
+            DrawTextClean(fontBold, "Ultimos Ingresos", { rUndoBox.x + 12 * scale, rUndoBox.y + 10 * scale }, fBody, textMain);
+            DrawTextClean(fontReg, "(El de arriba sale primero)", { rUndoBox.x + 12 * scale, rUndoBox.y + 30 * scale }, 11.5f * scale, textSub);
+
+            auto undoVec = manager.getHistorialUndoVector();
+            int maxStack = 4;
+            float stBoxH = (lowH - 112 * scale) / maxStack;
+            for (int i = 0; i < maxStack; i++) {
+                float sy = rUndoBox.y + 52 * scale + i * (stBoxH + 4 * scale);
+                Rectangle rSt = { rUndoBox.x + 12 * scale, sy, pilaW - 24 * scale, stBoxH - 4 * scale };
+                bool occ = (i < static_cast<int>(undoVec.size()));
+                DrawRectangleRounded(rSt, 0.16f, 4, occ ? (i == 0 ? blueCol : GetCatColor(undoVec[i].categoria)) : headerBg);
+                DrawRectangleRoundedLines(rSt, 0.16f, 4, (i == 0 && occ) ? WHITE : borderCol);
+                if (occ) {
+                    DrawTextClean(fontBold, TextFormat("%s#%d", (i == 0 ? "ULTIMO " : ""), undoVec[i].id),
+                        { rSt.x + 8 * scale, rSt.y + 6 * scale }, fHelper, WHITE);
+                } else {
+                    DrawTextClean(fontReg, "---", { rSt.x + 10 * scale, rSt.y + 6 * scale }, fHelper, textSub);
+                }
+            }
+
+            if (DrawBtn(fontBold, { rUndoBox.x + 12 * scale, rUndoBox.y + rUndoBox.height - 46 * scale, pilaW - 24 * scale, 36 * scale },
+                "Revertir Ultimo", amberCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                if (manager.deshacerAccion()) {
+                    msgEntrada = "Ultimo ingreso devuelto a la cinta.";
+                    colMsgEntrada = GetColor(0x90CAF9FF);
+                } else {
+                    msgEntrada = "No hay movimientos recientes para revertir.";
+                    colMsgEntrada = textSub;
+                }
+            }
         }
 
-        // PANEL 4: CATÁLOGO GLOBAL Y KPIS
-        int fullW = screenWidth - margin * 2;
-        Rectangle recPanelCat = { (float)margin, (float)botY, (float)fullW, (float)botH };
-        if (modal == NINGUNO && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recPanelCat)) {
-            modal = MODAL_INVENTARIO; paginaCat = 0;
+        // =========================================================================
+        // SUBMENU 2: ALMACEN (ESTADISTICAS + 3 ESTANTERIAS + GESTION DE ROBOTS)
+        // =========================================================================
+        else if (menuActual == MENU_ALMACEN) {
+            // Franja superior con 4 tarjetas KPI claras
+            float kpiH = 92.0f * scale;
+            float kpiW = (bodyW - pad * 3.0f) / 4.0f;
+            int libresTot = manager.getEspaciosLibresTotales();
+            int enAlmacen = manager.getCantidadEnRack();
+            int zn = 0, zc = 0, zs = 0;
+            manager.getDistribucionZonas(zn, zc, zs);
+
+            const char* kTit[4] = { "REPUESTOS EN ESTANTERIA", "ESPACIO DISPONIBLE", "ENTREGADOS / DESPACHADOS", "POR ZONA (N / C / S)" };
+            std::string kVals[4] = {
+                std::to_string(enAlmacen) + " / " + std::to_string(manager.getCapacidadRack()),
+                std::to_string(libresTot) + " libres (" + std::to_string(static_cast<int>(100.0f - manager.getPorcentajeOcupacionRack())) + "%)",
+                std::to_string(wes.getMetricas().pedidosCompletados),
+                std::to_string(zn) + "  /  " + std::to_string(zc) + "  /  " + std::to_string(zs)
+            };
+            Color kCols[4] = { blueCol, manager.hayAlertaCapacidad() ? redCol : greenCol, GetColor(0x00ACC1FF), amberCol };
+
+            for (int i = 0; i < 4; i++) {
+                Rectangle rK = { pad + i * (kpiW + pad), bodyY, kpiW, kpiH };
+                DrawRectangleRounded(rK, 0.08f, 6, panelBg);
+                DrawRectangleRoundedLines(rK, 0.08f, 6, kCols[i]);
+                DrawTextClean(fontBold, kTit[i], { rK.x + 14 * scale, rK.y + 12 * scale }, fHelper, textSub);
+                DrawTextClean(fontBold, kVals[i].c_str(), { rK.x + 14 * scale, rK.y + 42 * scale }, fHero, kCols[i]);
+            }
+
+            float lowerY = bodyY + kpiH + pad;
+            float lowerH = bodyH - kpiH - pad;
+            float racksW = bodyW * 0.54f;
+            float botsW  = bodyW - racksW - pad;
+
+            // --- IZQUIERDA: 3 ESTANTERIAS DIDACTICAS DEL ALMACEN ---
+            Rectangle rEstBox = { pad, lowerY, racksW, lowerH };
+            DrawRectangleRounded(rEstBox, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rEstBox, 0.02f, 6, borderCol);
+            DrawTextClean(fontBold, "ESTADO DE LAS 3 ESTANTERIAS DEL ALMACEN", { rEstBox.x + 16 * scale, rEstBox.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
+
+            float estTopY = rEstBox.y + 48 * scale;
+            float estH = (lowerH - 64 * scale - 20 * scale) / 3.0f;
+            for (int c = 1; c <= 3; c++) {
+                float ey = estTopY + (c - 1) * (estH + 10 * scale);
+                Rectangle rE = { rEstBox.x + 16 * scale, ey, racksW - 32 * scale, estH };
+                std::string catNom = WarehouseManager::getNombreCategoriaCarril(c);
+                Color cCat = GetCatColor(catNom);
+                int ocup = manager.getCantidadEnCarril(c);
+                int cap  = manager.getCapacidadPorCarril(c);
+
+                DrawRectangleRounded(rE, 0.08f, 6, cardBg);
+                DrawRectangleRoundedLines(rE, 0.08f, 6, cCat);
+
+                DrawTextClean(fontBold, TextFormat("Estanteria %s", catNom.c_str()), { rE.x + 14 * scale, rE.y + 10 * scale }, fBody, cCat);
+                DrawTextClean(fontBold, TextFormat("Ocupado: %d  |  Libre: %d", ocup, std::max(0, cap - ocup)),
+                    { rE.x + rE.width - 210 * scale, rE.y + 10 * scale }, fHelper, textMain);
+
+                // Dibujar casillas reales de esa estanteria (hasta 6 casillas visibles en fila)
+                auto vRk = manager.getCarrilRackVector(c);
+                int numCasillas = std::min(6, std::max(1, cap));
+                float casW = (rE.width - 28 * scale - (numCasillas - 1) * 6 * scale) / numCasillas;
+                for (int k = 0; k < numCasillas; k++) {
+                    Rectangle rCas = { rE.x + 14 * scale + k * (casW + 6 * scale), rE.y + 38 * scale, casW, estH - 50 * scale };
+                    bool lleno = (k < static_cast<int>(vRk.size()));
+                    DrawRectangleRounded(rCas, 0.16f, 4, lleno ? cCat : headerBg);
+                    DrawRectangleRoundedLines(rCas, 0.16f, 4, lleno ? WHITE : borderCol);
+                    if (lleno) {
+                        DrawTextClean(fontBold, TextFormat("#%d", vRk[k].id), { rCas.x + 6 * scale, rCas.y + 6 * scale }, fHelper, WHITE);
+                        DrawTextClean(fontReg, vRk[k].zonaDestino.substr(5).c_str(), { rCas.x + 6 * scale, rCas.y + 24 * scale }, 11.5f * scale, WHITE);
+                    } else {
+                        DrawTextClean(fontReg, "Libre", { rCas.x + 8 * scale, rCas.y + 14 * scale }, 11.5f * scale, textSub);
+                    }
+                }
+            }
+
+            // --- DERECHA: GESTION DE ROBOTS Y SUS TIPOS ---
+            Rectangle rBotPanel = { pad + racksW + pad, lowerY, botsW, lowerH };
+            DrawRectangleRounded(rBotPanel, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rBotPanel, 0.02f, 6, borderCol);
+
+            DrawTextClean(fontBold, TextFormat("CONTROL DE FLOTA ROBOTICA (%d activos)", static_cast<int>(wes.getFlotaAMR().size())),
+                { rBotPanel.x + 16 * scale, rBotPanel.y + 12 * scale }, fTitle, GetColor(0x81C784FF));
+            DrawTextClean(fontReg, "Agregue robots por especialidad o recargue sus baterias.", { rBotPanel.x + 16 * scale, rBotPanel.y + 36 * scale }, fHelper, textSub);
+
+            // 4 botones para agregar por tipo
+            float abW = (botsW - 50 * scale) / 4.0f;
+            const char* tiposBot[4] = { "Delicado", "Pesado", "Irregular", "Experto" };
+            const char* labelsAdd[4] = { "+ Delicado", "+ Pesado", "+ Irregular", "+ Experto" };
+            for (int t = 0; t < 4; t++) {
+                Rectangle rAdd = { rBotPanel.x + 16 * scale + t * (abW + 6 * scale), rBotPanel.y + 62 * scale, abW, 36 * scale };
+                if (DrawBtn(fontBold, rAdd, labelsAdd[t], GetCatColor(tiposBot[t]), WHITE, BLACK, fHelper, mousePos) && !hayPopup) {
+                    wes.agregarRobotDinamico(tiposBot[t]);
+                }
+            }
+
+            // Lista de robots
+            const auto& flota = wes.getFlotaAMR();
+            float listTopY = rBotPanel.y + 108 * scale;
+            float botH = 48.0f * scale;
+            int maxBots = static_cast<int>((rBotPanel.y + rBotPanel.height - listTopY - 58 * scale) / (botH + 6 * scale));
+            for (size_t i = 0; i < flota.size() && static_cast<int>(i) < maxBots; i++) {
+                const auto& r = flota[i];
+                Rectangle rB = { rBotPanel.x + 16 * scale, listTopY + i * (botH + 6 * scale), botsW - 32 * scale, botH };
+                Color stC = r.alertaBateriaBaja ? redCol : (r.estado == EstadoAMR::RECARGANDO ? GOLD : GetCatColor(r.categoriaAsignada));
+                DrawRectangleRounded(rB, 0.1f, 4, cardBg);
+                DrawRectangleRoundedLines(rB, 0.1f, 4, stC);
+
+                const char* prof = (r.perfil == PerfilAMR::EXPERTO) ? "Multi-Categoria (15%)" : "Especialista (20%)";
+                DrawTextClean(fontBold, TextFormat("%s - %s [%s]", r.nombre.c_str(), r.categoriaAsignada.c_str(), prof),
+                    { rB.x + 10 * scale, rB.y + 5 * scale }, fHelper, textMain);
+                DrawTextClean(fontReg, TextFormat("Estado: %s  |  Entregas: %d  |  Bat: %.0f%%",
+                    r.getEstadoTexto(), r.paquetesEntregados, r.bateria),
+                    { rB.x + 10 * scale, rB.y + 24 * scale }, fHelper, r.alertaBateriaBaja ? GetColor(0xFF8A80FF) : textSub);
+
+                float bxBar = rB.x + rB.width - 96 * scale;
+                DrawRectangleRec({ bxBar, rB.y + 16 * scale, 82 * scale, 14 * scale }, headerBg);
+                DrawRectangleRec({ bxBar, rB.y + 16 * scale, 82.0f * scale * static_cast<float>(r.bateria / 100.0), 14 * scale },
+                    r.bateria <= r.umbralBateriaCarga ? redCol : (r.bateria < 45 ? amberCol : greenCol));
+            }
+
+            if (DrawBtn(fontBold, { rBotPanel.x + 16 * scale, rBotPanel.y + rBotPanel.height - 50 * scale, botsW - 32 * scale, 38 * scale },
+                "[M] Recargar Toda la Flota al 100%", amberCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
+                wes.recargarTodosRobots();
+            }
         }
 
-        DrawRectangleLines(margin, botY, fullW, botH, borderColor);
-        DrawRectangle(margin, botY, fullW, (int)(30 * scale), headerBg);
-        DrawTextClean(customFont, "4. DASHBOARD KPIs METRICAS & INVENTARIO GLOBAL [7/9 Click]", { (float)margin + 10 * scale, (float)botY + 6 * scale }, fontSubtitle, textPrimary);
+        // =========================================================================
+        // SUBMENU 3: SALIDA (ARBOL JERARQUICO PROXIMO + 3 LINEAS POR ZONA + MINI MENU)
+        // =========================================================================
+        else if (menuActual == MENU_SALIDA) {
+            float leftW = bodyW * 0.44f;
+            float rightW = bodyW - leftW - pad;
 
-        int p1 = 0, p2 = 0, p3 = 0;
-        manager.getDistribucionPrioridades(p1, p2, p3);
-        DrawTextClean(customFont, TextFormat("Ocupacion Rack: %.1f%% (%d/%d)", manager.getPorcentajeOcupacionRack(), manager.getCantidadEnRack(), manager.getCapacidadRack()), { (float)margin + 15 * scale, (float)botY + 34 * scale }, fontBody, accentBlue);
-        DrawTextClean(customFont, TextFormat("Prioridades -> Baja(1): %d | Media(2): %d | VIP(3): %d", p1, p2, p3), { (float)margin + 350 * scale, (float)botY + 34 * scale }, fontBody, accentAmber);
+            Rectangle rLeft = { pad, bodyY, leftW, bodyH };
+            Rectangle rRight = { pad + leftW + pad, bodyY, rightW, bodyH };
+            DrawRectangleRounded(rLeft, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rLeft, 0.02f, 6, borderCol);
+            DrawRectangleRounded(rRight, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rRight, 0.02f, 6, borderCol);
 
-        auto cat = manager.getCatalogoGlobal();
-        for (size_t i = 0; i < cat.size() && i < 4; i++) {
-            int posY = botY + (int)(56 * scale) + (int)i * (int)(22 * scale);
-            DrawTextClean(customFont, TextFormat("#%d | %s | Prio:%d | Estado:%s | Robot:%s", cat[i].id, cat[i].descripcion.c_str(), cat[i].prioridad, cat[i].estado.c_str(), cat[i].robotAsignado.c_str()), { (float)margin + 15 * scale, (float)posY }, fontSmall, textMuted);
+            // --- PANEL IZQUIERDO: ORDEN DE SALIDA (VISUALIZACION JERARQUICA) ---
+            DrawTextClean(fontBold, "ORDEN DE DESPACHO A SALIDA", { rLeft.x + 16 * scale, rLeft.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
+            DrawTextClean(fontReg, "El paquete arriba tiene mayor urgencia, espera o pedido de repartidor.",
+                { rLeft.x + 16 * scale, rLeft.y + 36 * scale }, fHelper, textSub);
+
+            auto vistaHeap = wes.obtenerVistaMonticuloSalida();
+            if (vistaHeap.empty()) {
+                DrawTextClean(fontReg, "No hay repuestos pendientes por despachar en estanterias.",
+                    { rLeft.x + 16 * scale, rLeft.y + 90 * scale }, fBody, textSub);
+            } else {
+                // Nodo Raiz arriba en el centro
+                float rootW = leftW * 0.64f;
+                float rootH = 62 * scale;
+                Rectangle rRoot = { rLeft.x + (leftW - rootW) * 0.5f, rLeft.y + 68 * scale, rootW, rootH };
+                const auto& top = vistaHeap[0];
+                Color topCol = top.pedido.solicitadoPorMensajero ? GOLD : GetPrioColor(top.pedido.prioridad);
+                DrawRectangleRounded(rRoot, 0.14f, 6, cardBg);
+                DrawRectangleRoundedLines(rRoot, 0.14f, 6, topCol);
+                DrawTextClean(fontBold, TextFormat("PROXIMO: #%d %s", top.pedido.id, top.pedido.descripcion.c_str()),
+                    { rRoot.x + 12 * scale, rRoot.y + 8 * scale }, fHelper, WHITE);
+                DrawTextClean(fontReg, TextFormat("%s | %s | %s%s",
+                    GetPrioNombre(top.pedido.prioridad), top.pedido.zonaDestino.c_str(), top.pedido.sectorDestino.c_str(),
+                    top.pedido.solicitadoPorMensajero ? " [PEDIDO]" : ""),
+                    { rRoot.x + 12 * scale, rRoot.y + 32 * scale }, 12.0f * scale, topCol);
+
+                // Dos nodos hijos conectados visualmente debajo
+                float childW = (leftW - 44 * scale) / 2.0f;
+                float childY = rRoot.y + rootH + 28 * scale;
+                for (int ch = 0; ch < 2 && (ch + 1) < static_cast<int>(vistaHeap.size()); ch++) {
+                    const auto& sub = vistaHeap[ch + 1];
+                    Rectangle rCh = { rLeft.x + 16 * scale + ch * (childW + 12 * scale), childY, childW, 54 * scale };
+                    DrawLineEx({ rRoot.x + rRoot.width * 0.5f, rRoot.y + rRoot.height },
+                               { rCh.x + rCh.width * 0.5f, rCh.y }, 2.0f, borderCol);
+                    Color cCol = sub.pedido.solicitadoPorMensajero ? GOLD : GetPrioColor(sub.pedido.prioridad);
+                    DrawRectangleRounded(rCh, 0.14f, 6, cardBg);
+                    DrawRectangleRoundedLines(rCh, 0.14f, 6, cCol);
+                    DrawTextClean(fontBold, TextFormat("#%d %s", sub.pedido.id, sub.pedido.descripcion.substr(0, 16).c_str()),
+                        { rCh.x + 8 * scale, rCh.y + 6 * scale }, 12.5f * scale, textMain);
+                    DrawTextClean(fontReg, TextFormat("%s | %s", GetPrioNombre(sub.pedido.prioridad), sub.pedido.zonaDestino.c_str()),
+                        { rCh.x + 8 * scale, rCh.y + 28 * scale }, 11.5f * scale, cCol);
+                }
+
+                // Resto en espera debajo
+                float restY = childY + 68 * scale;
+                if (vistaHeap.size() > 3) {
+                    DrawTextClean(fontBold, "Siguientes en turno:", { rLeft.x + 16 * scale, restY }, fHelper, textSub);
+                    for (size_t i = 3; i < vistaHeap.size() && i < 7; i++) {
+                        const auto& it = vistaHeap[i];
+                        Rectangle rIt = { rLeft.x + 16 * scale, restY + (22 + (i - 3) * 38) * scale, leftW - 32 * scale, 32 * scale };
+                        DrawRectangleRounded(rIt, 0.12f, 4, cardBg);
+                        DrawRectangleRoundedLines(rIt, 0.12f, 4, borderCol);
+                        DrawTextClean(fontReg, TextFormat("#%d %s | %s | %s (%s)",
+                            it.pedido.id, it.pedido.descripcion.c_str(), GetPrioNombre(it.pedido.prioridad),
+                            it.pedido.zonaDestino.c_str(), it.pedido.sectorDestino.c_str()),
+                            { rIt.x + 10 * scale, rIt.y + 7 * scale }, 12.5f * scale, textMain);
+                    }
+                }
+            }
+
+            if (!msgSalida.empty()) {
+                DrawTextClean(fontBold, msgSalida.c_str(), { rLeft.x + 16 * scale, rLeft.y + rLeft.height - 92 * scale }, fHelper, colMsgSalida);
+            }
+
+            if (DrawBtn(fontBold, { rLeft.x + 16 * scale, rLeft.y + rLeft.height - 54 * scale, leftW - 32 * scale, 42 * scale },
+                "Enviar Proximo Repuesto a Linea ->", blueCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
+                wes.forzarDespachoCimaMonticulo();
+            }
+
+            // --- PANEL DERECHO: 3 LINEAS IGUALES DE REPARTIDORES POR ZONA ---
+            DrawTextClean(fontBold, "3 LINEAS DE REPARTIDORES POR ZONA", { rRight.x + 16 * scale, rRight.y + 12 * scale }, fTitle, GetColor(0x81C784FF));
+            DrawTextClean(fontReg, "Haga clic en 'Elegir Paquetes' para abrir el menu del repartidor de esa zona.",
+                { rRight.x + 16 * scale, rRight.y + 36 * scale }, fHelper, textSub);
+
+            const auto& lineas = wes.getLineasSalida();
+            float lTopY = rRight.y + 64 * scale;
+            float lH = (rRight.y + rRight.height - lTopY - 28 * scale) / 3.0f;
+
+            for (size_t i = 0; i < lineas.size(); i++) {
+                const auto& lm = lineas[i];
+                Rectangle rL = { rRight.x + 16 * scale, lTopY + i * (lH + 10 * scale), rightW - 32 * scale, lH };
+                Color zCol = GetZonaColor(lm.zonaAsignada);
+                DrawRectangleRounded(rL, 0.08f, 6, cardBg);
+                DrawRectangleRoundedLines(rL, 0.08f, 6, zCol);
+
+                DrawTextClean(fontBold, lm.nombre.c_str(), { rL.x + 14 * scale, rL.y + 10 * scale }, fBody, zCol);
+                DrawTextClean(fontReg, TextFormat("En mostrador: %d   |   Entregados: %d",
+                    lm.colaEntrega.size(), lm.entregadosAMensajero),
+                    { rL.x + 14 * scale, rL.y + 34 * scale }, fHelper, textMain);
+
+                // Casillas horizontales de paquetes esperando al repartidor en esta linea
+                auto vecEnt = lm.colaEntrega.exportarVector();
+                int maxSlots = 5;
+                float sW = (rL.width - 28 * scale - (maxSlots - 1) * 6 * scale) / maxSlots;
+                float sY = rL.y + 60 * scale;
+                for (int s = 0; s < maxSlots; s++) {
+                    Rectangle rSl = { rL.x + 14 * scale + s * (sW + 6 * scale), sY, sW, lH - 114 * scale };
+                    bool occ = (s < static_cast<int>(vecEnt.size()));
+                    DrawRectangleRounded(rSl, 0.16f, 4, occ ? zCol : headerBg);
+                    DrawRectangleRoundedLines(rSl, 0.16f, 4, occ ? WHITE : borderCol);
+                    if (occ) {
+                        DrawTextClean(fontBold, TextFormat("#%d", vecEnt[s].id), { rSl.x + 6 * scale, rSl.y + 6 * scale }, fHelper, WHITE);
+                    } else {
+                        DrawTextClean(fontReg, "---", { rSl.x + 8 * scale, rSl.y + 6 * scale }, fHelper, textSub);
+                    }
+                }
+
+                float btnLY = rL.y + rL.height - 44 * scale;
+                float bLW = (rL.width - 38 * scale) / 2.0f;
+                if (DrawBtn(fontBold, { rL.x + 14 * scale, btnLY, bLW, 34 * scale },
+                    "Elegir Paquetes", amberCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                    lineaMiniMenu = lm.idLinea;
+                }
+                if (DrawBtn(fontBold, { rL.x + 24 * scale + bLW, btnLY, bLW, 34 * scale },
+                    "Entregar Ruta ->", greenCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                    int nEnt = wes.despacharLineaAMensajero(lm.idLinea);
+                    msgSalida = (nEnt > 0) ? (lm.nombre + ": retiro " + std::to_string(nEnt) + " paquete(s).") : "Mostrador vacio.";
+                    colMsgSalida = (nEnt > 0) ? GetColor(0x81C784FF) : textSub;
+                }
+            }
         }
 
-        // ------------------- RENDERIZADO DE VENTANAS MODALES EMERGENTES -------------------
-        if (modal != NINGUNO) {
-            // Fondo semitransparente para oscurecer el dashboard
-            DrawRectangle(0, 0, screenWidth, screenHeight, GetColor(0x000000DD));
+        // =========================================================================
+        // SUBMENU 4: MAPA (EN DESARROLLO)
+        // =========================================================================
+        else if (menuActual == MENU_MAPA) {
+            Rectangle rMap = { pad, bodyY, bodyW, bodyH };
+            DrawRectangleRounded(rMap, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rMap, 0.02f, 6, amberCol);
 
-            float mW = 680.0f * scale;
-            float mH = 520.0f * scale;
-            float mX = (screenWidth - mW) / 2.0f;
-            float mY = (screenHeight - mH) / 2.0f;
+            DrawTextClean(fontBold, "MAPA DEL ALMACEN AUTOMOTRIZ", { rMap.x + 40 * scale, rMap.y + 52 * scale }, fHero, textMain);
+            DrawTextClean(fontBold, "ESTADO: EN DESARROLLO", { rMap.x + 40 * scale, rMap.y + 88 * scale }, fTitle, amberCol);
+            DrawTextClean(fontReg,
+                "La vista grafica de pasillos y trayectorias esta en desarrollo.\n"
+                "Mientras tanto, use Entrada, Almacen y Salida para operar el inventario completo.",
+                { rMap.x + 40 * scale, rMap.y + 126 * scale }, fBody, textSub);
 
-            DrawRectangleRec({ mX, mY, mW, mH }, panelBg);
-            DrawRectangleLinesEx({ mX, mY, mW, mH }, 1.5f * scale, borderColor);
+            float kW = (bodyW - 110 * scale) / 4.0f;
+            float kY = rMap.y + 205 * scale;
+            const char* kTit[4] = { "EN CINTA ENTRADA", "EN ESTANTERIAS", "COMPLETADOS", "ROBOTS ACTIVOS" };
+            int kVal[4] = {
+                manager.getCantidadEnRecepcion(),
+                manager.getCantidadEnRack(),
+                wes.getMetricas().pedidosCompletados,
+                static_cast<int>(wes.getFlotaAMR().size())
+            };
+            Color kCol[4] = { amberCol, blueCol, greenCol, GetColor(0x00ACC1FF) };
 
-            bool mCursor = ((int)(timerCursor * 2.5f) % 2 == 0);
+            for (int i = 0; i < 4; i++) {
+                Rectangle rK = { rMap.x + 40 * scale + i * (kW + 10 * scale), kY, kW, 118 * scale };
+                DrawRectangleRounded(rK, 0.08f, 6, cardBg);
+                DrawRectangleRoundedLines(rK, 0.08f, 6, kCol[i]);
+                DrawTextClean(fontBold, kTit[i], { rK.x + 16 * scale, rK.y + 18 * scale }, fHelper, textSub);
+                DrawTextClean(fontBold, TextFormat("%d", kVal[i]), { rK.x + 16 * scale, rK.y + 52 * scale }, 34.0f * scale, kCol[i]);
+            }
 
-            // [?] GUÍA DETALLADA DE COMANDOS
-            if (modal == MODAL_GUIA_AYUDA) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "GUIA DETALLADA DEL MENU Y COMANDOS DE ACCESO [1 - 13]", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, textPrimary);
+            if (DrawBtn(fontBold, { rMap.x + 40 * scale, rMap.y + 360 * scale, 260 * scale, 46 * scale },
+                "Ir a Almacen y Robots ->", blueCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
+                menuActual = MENU_ALMACEN;
+            }
+        }
 
-                const char* guiaLineas[] = {
-                    "[Tecla 1]  [1] Recepcion: Registrar pedido manual (ID unico, Desc, Prioridad 1-3).",
-                    "[Tecla 2]  [2] Almacenamiento: Mover paquete al Rack (LIFO) + Alerta Inteligente.",
-                    "[Tecla 3]  [3] Despacho: Extraer cima del Rack y asignarla al robot en turno.",
-                    "[Tecla 4]  [4] Despacho por lotes (Batch): Procesa N despachos consecutivos.",
-                    "[Tecla 5]  [5] Reversion (Undo): Cancela la ultima transferencia realizada al Rack.",
-                    "[Tecla 6]  [6] Rastrear pedido (Tracking): Expediente e ID + profundidad en Rack.",
-                    "[Tecla 7]  [7] Inventario: Ver ventana completa con catalogo y configuracion activa.",
-                    "[Tecla 8]  [8] Simulacion: Genera N paquetes aleatorios con IDs de 4 digitos.",
-                    "[Tecla 9]  [9] Dashboard KPIs: Ver ocupacion de rack %, prioridades y estado de flota.",
-                    "[Tecla 0]  [10] Configuracion: Reconfigurar robots, cap. por robot y cap. rack.",
-                    "[Tecla M]  [11] Mantenimiento: Recargar robots agotados ('En Recarga').",
-                    "[Tecla X]  [12] Eliminar historial: Borra inventario.csv y vacia la memoria.",
-                    "[Boton X]  [13] Salir y guardar: Escribe inventario.csv y finaliza la ejecucion."
+        // =========================================================================
+        // SUBMENU 5: AUDITORIA Y AJUSTES
+        // =========================================================================
+        else if (menuActual == MENU_AUDITORIA) {
+            Rectangle rAud = { pad, bodyY, bodyW, bodyH };
+            DrawRectangleRounded(rAud, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rAud, 0.02f, 6, borderCol);
+
+            float stW = (bodyW - 50 * scale) / 4.0f;
+            const char* stNames[4] = { "Buscador de Repuestos", "Catalogo Completo", "Demoras y Pedidos", "Ajustes y Registro" };
+            for (int s = 0; s < 4; s++) {
+                Rectangle rS = { rAud.x + 14 * scale + s * (stW + 7 * scale), rAud.y + 12 * scale, stW, 36 * scale };
+                if (DrawBtn(fontBold, rS, stNames[s], static_cast<int>(tabAud) == s ? blueCol : cardBg,
+                    static_cast<int>(tabAud) == s ? WHITE : borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
+                    tabAud = static_cast<SubtabAuditoria>(s);
+                }
+            }
+
+            float subY = rAud.y + 62 * scale;
+
+            // --- TAB 5.1: BUSCADOR ---
+            if (tabAud == AUD_BUSCADOR) {
+                DrawTextClean(fontBold, "BUSCADOR DE REPUESTOS POR NOMBRE O ID:",
+                    { rAud.x + 18 * scale, subY }, fBody, GetColor(0x64B5F6FF));
+
+                Rectangle rInBusq = { rAud.x + 18 * scale, subY + 28 * scale, bodyW - 190 * scale, 40 * scale };
+                Rectangle rBtnBusq = { rInBusq.x + rInBusq.width + 10 * scale, rInBusq.y, 144 * scale, 40 * scale };
+                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !hayPopup) focusAudBusq = CheckCollisionPointRec(mousePos, rInBusq);
+                if (focusAudBusq && !hayPopup) CapturarTexto(bufAudBusq, 28, false);
+
+                DrawRectangleRec(rInBusq, focusAudBusq ? cardBg : headerBg);
+                DrawRectangleLinesEx(rInBusq, 2.0f, focusAudBusq ? blueCol : borderCol);
+                std::string sB = bufAudBusq;
+                if (focusAudBusq && cursorVis) sB += "|";
+                DrawTextClean(fontBold, sB.empty() ? "Escriba ID o nombre del repuesto..." : sB.c_str(),
+                    { rInBusq.x + 12 * scale, rInBusq.y + 10 * scale }, fBody, sB.empty() ? textSub : textMain);
+
+                auto ejecutarBusq = [&](int idB) {
+                    if (idB <= 0) {
+                        auto resSug = manager.sugerirPedidos(bufAudBusq, 1);
+                        if (!resSug.empty()) idB = ExtraerIdDeTexto(resSug[0]);
+                    }
+                    if (idB > 0 && manager.rastrearPedido(idB, pedEncontrado, posEnCola)) {
+                        hayResultadoBusq = true;
+                        busqSinResultado = false;
+                        hayIncEncontrada = manager.buscarIncidencia(idB, incEncontrada);
+                    } else {
+                        hayResultadoBusq = false;
+                        busqSinResultado = (strlen(bufAudBusq) > 0);
+                    }
                 };
 
-                for (int i = 0; i < 13; i++) {
-                    DrawTextClean(customFont, guiaLineas[i], { mX + 18 * scale, mY + (48 + i * 24) * scale }, fontSmall, textPrimary);
+                if (!hayPopup && (DrawBtn(fontBold, rBtnBusq, "Buscar", blueCol, WHITE, WHITE, fHelper, mousePos) ||
+                    (focusAudBusq && IsKeyPressed(KEY_ENTER)))) {
+                    ejecutarBusq(ExtraerIdDeTexto(bufAudBusq));
                 }
 
-                Rectangle recCerrarGuia = { mX + (mW - 160 * scale) / 2, mY + mH - 42 * scale, 160 * scale, 32 * scale };
-                DrawRectangleRec(recCerrarGuia, cardBg);
-                DrawRectangleLinesEx(recCerrarGuia, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Cerrar Guia (ESC)", { recCerrarGuia.x + 25 * scale, recCerrarGuia.y + 8 * scale }, fontSmall, textPrimary);
+                float colW = (bodyW - 50 * scale) / 2.0f;
+                DrawTextClean(fontBold, "Coincidencias sugeridas:", { rAud.x + 18 * scale, subY + 82 * scale }, fHelper, textSub);
+                auto sugAud = manager.sugerirPedidos(bufAudBusq, 6);
+                for (size_t i = 0; i < sugAud.size() && i < 6; i++) {
+                    Rectangle rSG = { rAud.x + 18 * scale, subY + (108 + i * 44) * scale, colW, 38 * scale };
+                    if (DrawBtn(fontReg, rSG, sugAud[i].c_str(), cardBg, blueCol, GetColor(0x90CAF9FF), fHelper, mousePos) && !hayPopup) {
+                        int idSug = ExtraerIdDeTexto(sugAud[i]);
+                        snprintf(bufAudBusq, sizeof(bufAudBusq), "%d", idSug);
+                        ejecutarBusq(idSug);
+                    }
+                }
 
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recCerrarGuia)) modal = NINGUNO;
-                if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) modal = NINGUNO;
+                Rectangle rExp = { rAud.x + 32 * scale + colW, subY + 82 * scale, colW, bodyH - 160 * scale };
+                DrawRectangleRounded(rExp, 0.06f, 6, cardBg);
+                DrawRectangleRoundedLines(rExp, 0.06f, 6, borderCol);
+                if (hayResultadoBusq) {
+                    DrawTextClean(fontBold, TextFormat("FICHA DE REPUESTO #%d", pedEncontrado.id), { rExp.x + 16 * scale, rExp.y + 16 * scale }, fTitle, amberCol);
+                    DrawTextClean(fontBold, pedEncontrado.descripcion.c_str(), { rExp.x + 16 * scale, rExp.y + 46 * scale }, fBody, textMain);
+                    DrawTextClean(fontReg, TextFormat("Estanteria: %s", pedEncontrado.categoria.c_str()), { rExp.x + 16 * scale, rExp.y + 80 * scale }, fBody, GetCatColor(pedEncontrado.categoria));
+                    DrawTextClean(fontReg, TextFormat("Destino: %s - %s", pedEncontrado.zonaDestino.c_str(), pedEncontrado.sectorDestino.c_str()),
+                        { rExp.x + 16 * scale, rExp.y + 110 * scale }, fBody, GetZonaColor(pedEncontrado.zonaDestino));
+                    DrawTextClean(fontReg, TextFormat("Urgencia actual: %s", GetPrioNombre(pedEncontrado.prioridad)),
+                        { rExp.x + 16 * scale, rExp.y + 140 * scale }, fBody, GetPrioColor(pedEncontrado.prioridad));
+                    DrawTextClean(fontReg, TextFormat("Estado: %s  |  Robot: %s", pedEncontrado.estado.c_str(), pedEncontrado.robotAsignado.c_str()),
+                        { rExp.x + 16 * scale, rExp.y + 170 * scale }, fBody, GetColor(0x81C784FF));
+                    if (pedEncontrado.estado == "Almacenado") {
+                        DrawTextClean(fontReg, TextFormat("Turno en estanteria: #%d", posEnCola), { rExp.x + 16 * scale, rExp.y + 200 * scale }, fBody, textMain);
+                    }
+                    if (hayIncEncontrada) {
+                        DrawTextClean(fontBold, TextFormat("Nota: %s", incEncontrada.ultimoEvento.c_str()),
+                            { rExp.x + 16 * scale, rExp.y + 234 * scale }, fHelper, GOLD);
+                    }
+                } else if (busqSinResultado) {
+                    DrawTextClean(fontBold, "Repuesto no encontrado con ese ID o nombre.",
+                        { rExp.x + 16 * scale, rExp.y + 24 * scale }, fBody, GetColor(0xFF8A80FF));
+                } else {
+                    DrawTextClean(fontReg, "Elija una sugerencia o busque por ID para ver el detalle completo.",
+                        { rExp.x + 16 * scale, rExp.y + 24 * scale }, fHelper, textSub);
+                }
             }
 
-            // [7] INVENTARIO COMPLETO (PAGINADO)
-            else if (modal == MODAL_INVENTARIO) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "[7] INVENTARIO: CATALOGO GLOBAL Y CONFIGURACION ACTIVA", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, textPrimary);
+            // --- TAB 5.2: CATALOGO COMPLETO ---
+            else if (tabAud == AUD_CATALOGO) {
+                const auto& cat = manager.getCatalogoGlobal();
+                int porPag = 7;
+                int totPag = cat.empty() ? 1 : static_cast<int>(ceil(static_cast<double>(cat.size()) / porPag));
+                paginaCat = std::clamp(paginaCat, 0, totPag - 1);
 
-                DrawRectangle((int)(mX + 15 * scale), (int)(mY + 48 * scale), (int)(mW - 30 * scale), (int)(45 * scale), cardBg);
-                DrawRectangleLinesEx({ mX + 15 * scale, mY + 48 * scale, mW - 30 * scale, 45 * scale }, 1.0f * scale, borderColor);
-
-                DrawTextClean(customFont, "CONFIGURACION ACTIVA DEL SISTEMA:", { mX + 25 * scale, mY + 54 * scale }, fontSmall, accentAmber);
-                DrawTextClean(customFont, TextFormat("Flota: %d Robots  |  Cap. Robot: %d envios  |  Cap. Rack: %d espacios", manager.getTotalRobots(), manager.getCapacidadRobotDefault(), manager.getCapacidadRack()), { mX + 25 * scale, mY + 72 * scale }, fontSmall, textPrimary);
-
-                DrawTextClean(customFont, "LISTADO COMPLETO DE PEDIDOS REGISTRADOS:", { mX + 15 * scale, mY + 102 * scale }, fontSmall, textPrimary);
-
-                auto catalogoCompleto = manager.getCatalogoGlobal();
-                int itemsPorPagina = 8;
-                int totalPaginas = (catalogoCompleto.empty()) ? 1 : (int)ceil((double)catalogoCompleto.size() / itemsPorPagina);
-
-                if (paginaCat < 0) paginaCat = 0;
-                if (paginaCat >= totalPaginas) paginaCat = totalPaginas - 1;
-
-                int inicio = paginaCat * itemsPorPagina;
-                int fin = (inicio + itemsPorPagina < (int)catalogoCompleto.size()) ? inicio + itemsPorPagina : (int)catalogoCompleto.size();
-
-                if (catalogoCompleto.empty()) {
-                    DrawTextClean(customFont, "No hay pedidos registrados en el catalogo global.", { mX + 25 * scale, mY + 135 * scale }, fontBody, textMuted);
-                }
-                else {
-                    for (int i = inicio; i < fin; i++) {
-                        int indexEnPagina = i - inicio;
-                        float posY = mY + (125.0f + indexEnPagina * 36.0f) * scale;
-
-                        DrawRectangle((int)(mX + 15 * scale), (int)posY, (int)(mW - 30 * scale), (int)(32 * scale), cardBg);
-                        DrawRectangleLinesEx({ mX + 15 * scale, posY, mW - 30 * scale, 32 * scale }, 1.0f * scale, borderColor);
-
-                        const auto& p = catalogoCompleto[i];
-                        DrawTextClean(customFont, TextFormat("#%d  |  %s", p.id, p.descripcion.c_str()), { mX + 25 * scale, posY + 8 * scale }, fontSmall, textPrimary);
-                        DrawTextClean(customFont, TextFormat("Prio: %d  |  Estado: %s  |  Robot: %s", p.prioridad, p.estado.c_str(), p.robotAsignado.c_str()), { mX + mW - 310 * scale, posY + 8 * scale }, fontSmall, (p.estado == "Despachado" ? accentGreen : p.estado == "Almacenado" ? accentBlue : accentAmber));
-                    }
+                int ini = paginaCat * porPag;
+                int fin = std::min(static_cast<int>(cat.size()), ini + porPag);
+                for (int i = ini; i < fin; i++) {
+                    const auto& p = cat[i];
+                    Rectangle rRow = { rAud.x + 18 * scale, subY + (i - ini) * 52 * scale, bodyW - 36 * scale, 46 * scale };
+                    DrawRectangleRounded(rRow, 0.1f, 4, cardBg);
+                    DrawRectangleRoundedLines(rRow, 0.1f, 4, borderCol);
+                    DrawTextClean(fontBold, TextFormat("#%d | %s | %s | %s (%s) | %s",
+                        p.id, p.descripcion.c_str(), p.categoria.c_str(), p.zonaDestino.c_str(), p.sectorDestino.c_str(), p.estado.c_str()),
+                        { rRow.x + 12 * scale, rRow.y + 14 * scale }, fHelper, textMain);
                 }
 
-                Rectangle recPrev = { mX + 20 * scale, mY + mH - 50 * scale, 120 * scale, 35 * scale };
-                Rectangle recNext = { mX + 150 * scale, mY + mH - 50 * scale, 120 * scale, 35 * scale };
-                Rectangle recCloseCat = { mX + mW - 160 * scale, mY + mH - 50 * scale, 140 * scale, 35 * scale };
-
-                DrawRectangleRec(recPrev, (paginaCat > 0 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recPrev, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "< Anterior", { recPrev.x + 20 * scale, recPrev.y + 9 * scale }, fontSmall, (paginaCat > 0 ? textPrimary : textMuted));
-
-                DrawRectangleRec(recNext, (paginaCat < totalPaginas - 1 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recNext, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Siguiente >", { recNext.x + 20 * scale, recNext.y + 9 * scale }, fontSmall, (paginaCat < totalPaginas - 1 ? textPrimary : textMuted));
-
-                DrawTextClean(customFont, TextFormat("Pagina %d / %d  (Total: %d)", paginaCat + 1, totalPaginas, (int)catalogoCompleto.size()), { mX + 290 * scale, mY + mH - 40 * scale }, fontSmall, textMuted);
-
-                DrawRectangleRec(recCloseCat, cardBg);
-                DrawRectangleLinesEx(recCloseCat, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Cerrar (ESC)", { recCloseCat.x + 25 * scale, recCloseCat.y + 9 * scale }, fontSmall, textPrimary);
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                    if (CheckCollisionPointRec(mousePos, recPrev) && paginaCat > 0) paginaCat--;
-                    if (CheckCollisionPointRec(mousePos, recNext) && paginaCat < totalPaginas - 1) paginaCat++;
-                    if (CheckCollisionPointRec(mousePos, recCloseCat)) modal = NINGUNO;
-                }
-
-                if (IsKeyPressed(KEY_LEFT) && paginaCat > 0) paginaCat--;
-                if (IsKeyPressed(KEY_RIGHT) && paginaCat < totalPaginas - 1) paginaCat++;
-                if (IsKeyPressed(KEY_ESCAPE)) modal = NINGUNO;
+                float py = rAud.y + rAud.height - 52 * scale;
+                if (DrawBtn(fontBold, { rAud.x + 18 * scale, py, 120 * scale, 38 * scale }, "< Anterior", cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup && paginaCat > 0) paginaCat--;
+                if (DrawBtn(fontBold, { rAud.x + 148 * scale, py, 120 * scale, 38 * scale }, "Siguiente >", cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup && paginaCat < totPag - 1) paginaCat++;
+                DrawTextClean(fontBold, TextFormat("Pagina %d / %d (Total: %d)", paginaCat + 1, totPag, static_cast<int>(cat.size())),
+                    { rAud.x + 286 * scale, py + 10 * scale }, fHelper, textSub);
             }
 
-            // [9] DASHBOARD KPIS Y ROBOTS (PAGINADO)
-            else if (modal == MODAL_DASHBOARD) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "[9] DASHBOARD: KPIs Y ESTADO DETALLADO DE ROBOTS", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, textPrimary);
+            // --- TAB 5.3: DEMORAS Y PEDIDOS ---
+            else if (tabAud == AUD_DEMORAS) {
+                auto incVec = manager.getIncidenciasVector();
+                int porPag = 7;
+                int totPag = incVec.empty() ? 1 : static_cast<int>(ceil(static_cast<double>(incVec.size()) / porPag));
+                paginaInc = std::clamp(paginaInc, 0, totPag - 1);
 
-                DrawRectangle((int)(mX + 15 * scale), (int)(mY + 45 * scale), (int)(mW - 30 * scale), (int)(55 * scale), cardBg);
-                DrawRectangleLinesEx({ mX + 15 * scale, mY + 45 * scale, mW - 30 * scale, 55 * scale }, 1.0f * scale, borderColor);
-
-                float ocupacionPerc = manager.getPorcentajeOcupacionRack();
-                DrawTextClean(customFont, "1. OCUPACION ACTUAL DEL RACK:", { mX + 25 * scale, mY + 50 * scale }, fontSmall, accentBlue);
-                DrawTextClean(customFont, TextFormat("%.1f%%  (%d de %d posiciones ocupadas)", ocupacionPerc, manager.getCantidadEnRack(), manager.getCapacidadRack()), { mX + 25 * scale, mY + 66 * scale }, fontSubtitle, textPrimary);
-
-                Rectangle recBarBg = { mX + 25 * scale, mY + 86 * scale, mW - 50 * scale, 8 * scale };
-                Rectangle recBarFill = { mX + 25 * scale, mY + 86 * scale, (mW - 50 * scale) * (ocupacionPerc / 100.0f), 8 * scale };
-                DrawRectangleRec(recBarBg, headerBg);
-                DrawRectangleRec(recBarFill, (ocupacionPerc > 80.0f ? accentRed : accentBlue));
-                DrawRectangleLinesEx(recBarBg, 1.0f * scale, borderColor);
-
-                int p1 = 0, p2 = 0, p3 = 0;
-                manager.getDistribucionPrioridades(p1, p2, p3);
-                int totalPed = p1 + p2 + p3;
-
-                DrawRectangle((int)(mX + 15 * scale), (int)(mY + 108 * scale), (int)(mW - 30 * scale), (int)(48 * scale), cardBg);
-                DrawRectangleLinesEx({ mX + 15 * scale, mY + 108 * scale, mW - 30 * scale, 48 * scale }, 1.0f * scale, borderColor);
-
-                DrawTextClean(customFont, "2. DISTRIBUCION DE PEDIDOS POR PRIORIDAD:", { mX + 25 * scale, mY + 112 * scale }, fontSmall, accentAmber);
-                DrawTextClean(customFont, TextFormat("Baja [1]: %d (%.0f%%)   |   Media [2]: %d (%.0f%%)   |   VIP/Critica [3]: %d (%.0f%%)",
-                    p1, (totalPed > 0 ? (p1 * 100.0f / totalPed) : 0.0f),
-                    p2, (totalPed > 0 ? (p2 * 100.0f / totalPed) : 0.0f),
-                    p3, (totalPed > 0 ? (p3 * 100.0f / totalPed) : 0.0f)),
-                    { mX + 25 * scale, mY + 132 * scale }, fontSmall, textPrimary);
-
-                DrawTextClean(customFont, "3. ESTADO DETALLADO DE CADA ROBOT EN LA FLOTA:", { mX + 15 * scale, mY + 162 * scale }, fontSmall, textPrimary);
-
-                auto flota = manager.getFlotaRobots();
-                int robotsPorPagina = 4;
-                int totalPaginasRobots = (flota.empty()) ? 1 : (int)ceil((double)flota.size() / robotsPorPagina);
-
-                if (paginaRobots < 0) paginaRobots = 0;
-                if (paginaRobots >= totalPaginasRobots) paginaRobots = totalPaginasRobots - 1;
-
-                int inicioR = paginaRobots * robotsPorPagina;
-                int finR = (inicioR + robotsPorPagina < (int)flota.size()) ? inicioR + robotsPorPagina : (int)flota.size();
-
-                for (int i = inicioR; i < finR; i++) {
-                    int idxInPage = i - inicioR;
-                    float posY = mY + (180.0f + idxInPage * 62.0f) * scale;
-                    Color stCol = (flota[i].estado == "Disponible") ? accentGreen : accentRed;
-
-                    DrawRectangle((int)(mX + 15 * scale), (int)posY, (int)(mW - 30 * scale), (int)(56 * scale), cardBg);
-                    DrawRectangleLinesEx({ mX + 15 * scale, posY, mW - 30 * scale, 56 * scale }, 1.0f * scale, stCol);
-
-                    DrawTextClean(customFont, flota[i].nombre.c_str(), { mX + 25 * scale, posY + 6 * scale }, fontSubtitle, textPrimary);
-                    DrawTextClean(customFont, TextFormat("Envios tanda actual: %d / %d", flota[i].entregasActuales, flota[i].capacidadMaxima), { mX + 160 * scale, posY + 6 * scale }, fontSmall, textMuted);
-                    DrawTextClean(customFont, TextFormat("Entregas acumuladas: %d paquetes", flota[i].entregasTotalesAcumuladas), { mX + 160 * scale, posY + 28 * scale }, fontSmall, textPrimary);
-
-                    DrawTextClean(customFont, TextFormat("Estado: %s", flota[i].estado.c_str()), { mX + mW - 170 * scale, posY + 16 * scale }, fontBody, stCol);
+                if (incVec.empty()) {
+                    DrawTextClean(fontReg, "Aun no hay novedades ni demoras registradas.", { rAud.x + 20 * scale, subY + 20 * scale }, fBody, textSub);
+                } else {
+                    int ini = paginaInc * porPag;
+                    int fin = std::min(static_cast<int>(incVec.size()), ini + porPag);
+                    for (int i = ini; i < fin; i++) {
+                        const auto& rg = incVec[i];
+                        Rectangle rRow = { rAud.x + 18 * scale, subY + (i - ini) * 52 * scale, bodyW - 36 * scale, 46 * scale };
+                        DrawRectangleRounded(rRow, 0.1f, 4, cardBg);
+                        DrawRectangleRoundedLines(rRow, 0.1f, 4, borderCol);
+                        DrawTextClean(fontBold, TextFormat("#%d (%s - %s) | %s",
+                            rg.idPedido, rg.descripcion.c_str(), rg.categoria.c_str(), rg.ultimoEvento.c_str()),
+                            { rRow.x + 12 * scale, rRow.y + 14 * scale }, fHelper, GetColor(0xFFD54FFF));
+                    }
                 }
 
-                Rectangle recPrevR = { mX + 20 * scale, mY + mH - 48 * scale, 120 * scale, 34 * scale };
-                Rectangle recNextR = { mX + 150 * scale, mY + mH - 48 * scale, 120 * scale, 34 * scale };
-                Rectangle recCloseDash = { mX + mW - 180 * scale, mY + mH - 48 * scale, 160 * scale, 34 * scale };
-
-                DrawRectangleRec(recPrevR, (paginaRobots > 0 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recPrevR, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "< Anterior", { recPrevR.x + 20 * scale, recPrevR.y + 8 * scale }, fontSmall, (paginaRobots > 0 ? textPrimary : textMuted));
-
-                DrawRectangleRec(recNextR, (paginaRobots < totalPaginasRobots - 1 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recNextR, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Siguiente >", { recNextR.x + 20 * scale, recNextR.y + 8 * scale }, fontSmall, (paginaRobots < totalPaginasRobots - 1 ? textPrimary : textMuted));
-
-                DrawTextClean(customFont, TextFormat("Pag %d / %d", paginaRobots + 1, totalPaginasRobots), { mX + 285 * scale, mY + mH - 38 * scale }, fontSmall, textMuted);
-
-                DrawRectangleRec(recCloseDash, cardBg);
-                DrawRectangleLinesEx(recCloseDash, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Cerrar Dashboard (ESC)", { recCloseDash.x + 10 * scale, recCloseDash.y + 8 * scale }, fontSmall, textPrimary);
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                    if (CheckCollisionPointRec(mousePos, recPrevR) && paginaRobots > 0) paginaRobots--;
-                    if (CheckCollisionPointRec(mousePos, recNextR) && paginaRobots < totalPaginasRobots - 1) paginaRobots++;
-                    if (CheckCollisionPointRec(mousePos, recCloseDash)) modal = NINGUNO;
-                }
-
-                if (IsKeyPressed(KEY_LEFT) && paginaRobots > 0) paginaRobots--;
-                if (IsKeyPressed(KEY_RIGHT) && paginaRobots < totalPaginasRobots - 1) paginaRobots++;
-                if (IsKeyPressed(KEY_ESCAPE)) modal = NINGUNO;
+                float py = rAud.y + rAud.height - 52 * scale;
+                if (DrawBtn(fontBold, { rAud.x + 18 * scale, py, 120 * scale, 38 * scale }, "< Anterior", cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup && paginaInc > 0) paginaInc--;
+                if (DrawBtn(fontBold, { rAud.x + 148 * scale, py, 120 * scale, 38 * scale }, "Siguiente >", cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup && paginaInc < totPag - 1) paginaInc++;
+                DrawTextClean(fontBold, TextFormat("Pagina %d / %d (Registros: %d)", paginaInc + 1, totPag, static_cast<int>(incVec.size())),
+                    { rAud.x + 286 * scale, py + 10 * scale }, fHelper, textSub);
             }
 
-            // [1] REGISTRO INDIVIDUAL DE PEDIDOS
-            else if (modal == MODAL_REGISTRO) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "[1] REGISTRAR PEDIDO INDIVIDUAL", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, textPrimary);
+            // --- TAB 5.4: AJUSTES Y REGISTRO ---
+            else if (tabAud == AUD_AJUSTES) {
+                float colW = (bodyW - 48 * scale) * 0.45f;
+                float logW = (bodyW - 48 * scale) - colW;
 
-                DrawTextClean(customFont, "1. ID Numerico:", { mX + 25 * scale, mY + 52 * scale }, fontBody, textPrimary);
-                Rectangle recID = { mX + 25 * scale, mY + 72 * scale, mW - 50 * scale, 32 * scale };
-                DrawRectangleRec(recID, (campoActivo == 0 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recID, 1.0f * scale, (campoActivo == 0 ? accentBlue : borderColor));
-                std::string t1 = bufID; if (campoActivo == 0 && mCursor) t1 += "|";
-                DrawTextClean(customFont, t1.c_str(), { recID.x + 10 * scale, recID.y + 8 * scale }, fontBody, textPrimary);
+                DrawTextClean(fontBold, "Capacidad Total de Estanterias:", { rAud.x + 18 * scale, subY }, fBody, textMain);
+                Rectangle rCfg = { rAud.x + 18 * scale, subY + 28 * scale, colW - 140 * scale, 40 * scale };
+                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !hayPopup) focusCfgCap = CheckCollisionPointRec(mousePos, rCfg);
+                if (focusCfgCap && !hayPopup) CapturarTexto(bufCfgCap, 4, true);
 
-                DrawTextClean(customFont, "2. Descripcion del Producto:", { mX + 25 * scale, mY + 115 * scale }, fontBody, textPrimary);
-                Rectangle recDesc = { mX + 25 * scale, mY + 135 * scale, mW - 50 * scale, 32 * scale };
-                DrawRectangleRec(recDesc, (campoActivo == 1 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recDesc, 1.0f * scale, (campoActivo == 1 ? accentBlue : borderColor));
-                std::string t2 = bufDesc; if (campoActivo == 1 && mCursor) t2 += "|";
-                DrawTextClean(customFont, t2.c_str(), { recDesc.x + 10 * scale, recDesc.y + 8 * scale }, fontBody, textPrimary);
+                DrawRectangleRec(rCfg, focusCfgCap ? cardBg : headerBg);
+                DrawRectangleLinesEx(rCfg, 2.0f, focusCfgCap ? blueCol : borderCol);
+                std::string sCap = bufCfgCap;
+                if (focusCfgCap && cursorVis) sCap += "|";
+                DrawTextClean(fontBold, sCap.c_str(), { rCfg.x + 12 * scale, rCfg.y + 10 * scale }, fBody, textMain);
 
-                DrawTextClean(customFont, "3. Nivel de Prioridad (Haga clic o presione 1, 2 o 3):", { mX + 25 * scale, mY + 180 * scale }, fontBody, textPrimary);
-
-                float btnPrioW = (mW - 70 * scale) / 3.0f;
-                Rectangle recPrio1 = { mX + 25 * scale, mY + 202 * scale, btnPrioW, 35 * scale };
-                Rectangle recPrio2 = { mX + 35 * scale + btnPrioW, mY + 202 * scale, btnPrioW, 35 * scale };
-                Rectangle recPrio3 = { mX + 45 * scale + btnPrioW * 2, mY + 202 * scale, btnPrioW, 35 * scale };
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                    if (CheckCollisionPointRec(mousePos, recID)) campoActivo = 0;
-                    if (CheckCollisionPointRec(mousePos, recDesc)) campoActivo = 1;
-                    if (CheckCollisionPointRec(mousePos, recPrio1)) prioSel = 1;
-                    if (CheckCollisionPointRec(mousePos, recPrio2)) prioSel = 2;
-                    if (CheckCollisionPointRec(mousePos, recPrio3)) prioSel = 3;
-                }
-
-                if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1)) prioSel = 1;
-                if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2)) prioSel = 2;
-                if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) prioSel = 3;
-
-                DrawRectangleRec(recPrio1, (prioSel == 1 ? accentBlue : cardBg));
-                DrawRectangleLinesEx(recPrio1, 1.0f * scale, (prioSel == 1 ? textPrimary : borderColor));
-                DrawTextClean(customFont, "[1] Baja", { recPrio1.x + 25 * scale, recPrio1.y + 10 * scale }, fontBody, textPrimary);
-
-                DrawRectangleRec(recPrio2, (prioSel == 2 ? accentAmber : cardBg));
-                DrawRectangleLinesEx(recPrio2, 1.0f * scale, (prioSel == 2 ? textPrimary : borderColor));
-                DrawTextClean(customFont, "[2] Media", { recPrio2.x + 20 * scale, recPrio2.y + 10 * scale }, fontBody, textPrimary);
-
-                DrawRectangleRec(recPrio3, (prioSel == 3 ? accentRed : cardBg));
-                DrawRectangleLinesEx(recPrio3, 1.0f * scale, (prioSel == 3 ? textPrimary : borderColor));
-                DrawTextClean(customFont, "[3] VIP / Alta", { recPrio3.x + 15 * scale, recPrio3.y + 10 * scale }, fontBody, textPrimary);
-
-                if (IsKeyPressed(KEY_TAB)) campoActivo = (campoActivo == 0) ? 1 : 0;
-
-                int k = GetCharPressed();
-                while (k > 0) {
-                    if (campoActivo == 0 && strlen(bufID) < 10 && k >= '0' && k <= '9') { int l = strlen(bufID); bufID[l] = k; bufID[l + 1] = '\0'; }
-                    else if (campoActivo == 1 && strlen(bufDesc) < 40 && k >= 32 && k <= 125) { int l = strlen(bufDesc); bufDesc[l] = k; bufDesc[l + 1] = '\0'; }
-                    k = GetCharPressed();
-                }
-                if (IsKeyPressed(KEY_BACKSPACE)) {
-                    if (campoActivo == 0 && strlen(bufID) > 0) bufID[strlen(bufID) - 1] = '\0';
-                    if (campoActivo == 1 && strlen(bufDesc) > 0) bufDesc[strlen(bufDesc) - 1] = '\0';
-                }
-
-                if (!msgModalErr.empty()) {
-                    DrawTextClean(customFont, msgModalErr.c_str(), { mX + 25 * scale, mY + 250 * scale }, fontSmall, accentRed);
-                }
-
-                Rectangle recSave = { mX + 25 * scale, mY + mH - 50 * scale, (mW - 60 * scale) / 2, 38 * scale };
-                Rectangle recCanc = { mX + 35 * scale + (mW - 60 * scale) / 2, mY + mH - 50 * scale, (mW - 60 * scale) / 2, 38 * scale };
-
-                DrawRectangleRec(recSave, accentGreen);
-                DrawTextClean(customFont, "[ENTER] Guardar Pedido", { recSave.x + 20 * scale, recSave.y + 10 * scale }, fontSmall, textPrimary);
-
-                DrawRectangleRec(recCanc, cardBg);
-                DrawRectangleLinesEx(recCanc, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Cancelar (ESC)", { recCanc.x + 40 * scale, recCanc.y + 10 * scale }, fontSmall, textPrimary);
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recCanc)) modal = NINGUNO;
-
-                auto intentGuardar = [&]() {
-                    if (strlen(bufID) == 0 || strlen(bufDesc) == 0) {
-                        msgModalErr = "¡Error! Ingrese ID y Descripcion.";
-                        return;
+                if (DrawBtn(fontBold, { rCfg.x + rCfg.width + 10 * scale, rCfg.y, 130 * scale, 40 * scale },
+                    "Aplicar", greenCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                    if (strlen(bufCfgCap) > 0) {
+                        try {
+                            int nc = std::max(3, std::stoi(bufCfgCap));
+                            manager.reconfigurarParametros(manager.getTotalRobots(), manager.getCapacidadRobotDefault(), nc);
+                        } catch (...) {}
                     }
-                    int idN = std::stoi(bufID);
-                    if (manager.registrarPedido(idN, bufDesc, prioSel)) {
-                        msgEstado = "[1] Pedido #" + std::to_string(idN) + " registrado correctamente.";
-                        colEstado = accentGreen;
-                        bufID[0] = '\0'; bufDesc[0] = '\0'; modal = NINGUNO;
-                    }
-                    else {
-                        msgModalErr = "¡Error! El ID #" + std::to_string(idN) + " ya existe en el sistema.";
-                    }
-                    };
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recSave)) {
-                    intentGuardar();
+                    focusCfgCap = false;
                 }
 
-                if (IsKeyPressed(KEY_ENTER)) {
-                    if (campoActivo == 0 && strlen(bufID) > 0) campoActivo = 1;
-                    else intentGuardar();
+                if (DrawBtn(fontBold, { rAud.x + 18 * scale, subY + 86 * scale, colW, 42 * scale },
+                    manager.esModoTiempoReal() ? "Reloj: MODO REAL (2 min)" : "Reloj: MODO DEMO (16 seg)",
+                    blueCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                    manager.alternarModoTiempo(wes.getTiempoSimulado());
                 }
-                if (IsKeyPressed(KEY_ESCAPE)) modal = NINGUNO;
+
+                if (DrawBtn(fontBold, { rAud.x + 18 * scale, subY + 142 * scale, colW, 42 * scale },
+                    "Reiniciar Inventario y CSV", redCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
+                    confirmarReset = true;
+                }
+
+                float lx = rAud.x + 32 * scale + colW;
+                DrawTextClean(fontBold, "ULTIMOS MOVIMIENTOS:", { lx, subY }, fBody, GetColor(0xFFD54FFF));
+                Rectangle rLogArea = { lx, subY + 26 * scale, logW, bodyH - 110 * scale };
+                BeginScissorMode(static_cast<int>(rLogArea.x), static_cast<int>(rLogArea.y),
+                                 static_cast<int>(rLogArea.width), static_cast<int>(rLogArea.height));
+                const auto& logs = wes.getLogNotificaciones();
+                for (size_t i = 0; i < logs.size() && i < 12; i++) {
+                    Color lc = textMain;
+                    if (logs[i].nivel == "ALERT") lc = GetColor(0xFF8A80FF);
+                    else if (logs[i].nivel == "WARN") lc = GetColor(0xFFD54FFF);
+                    else if (logs[i].nivel == "OK") lc = GetColor(0x81C784FF);
+                    DrawTextClean(fontReg, TextFormat("[%.0fs] %s", logs[i].tiempoSim, logs[i].mensaje.c_str()),
+                        { lx, subY + (28 + i * 28) * scale }, fHelper, lc);
+                }
+                EndScissorMode();
+            }
+        }
+
+        // =========================================================================
+        // MINI-MENU EMERGENTE DEL REPARTIDOR (SOLO PAQUETES DE SU ZONA, POR CERCANIA)
+        // =========================================================================
+        if (lineaMiniMenu >= 1 && lineaMiniMenu <= 3) {
+            DrawRectangle(0, 0, sw, sh, GetColor(0x000000D5));
+            float mw = 740 * scale;
+            float mh = 520 * scale;
+            Rectangle rMM = { (sw - mw) * 0.5f, (sh - mh) * 0.5f, mw, mh };
+            const auto& lineaObj = wes.getLineasSalida()[lineaMiniMenu - 1];
+            Color zCol = GetZonaColor(lineaObj.zonaAsignada);
+
+            DrawRectangleRounded(rMM, 0.03f, 8, panelBg);
+            DrawRectangleRoundedLines(rMM, 0.03f, 8, zCol);
+
+            DrawTextClean(fontBold, TextFormat("PEDIDOS DE %s - %s", lineaObj.nombre.c_str(), lineaObj.zonaAsignada.c_str()),
+                { rMM.x + 20 * scale, rMM.y + 16 * scale }, fTitle, zCol);
+            DrawTextClean(fontReg, "El repartidor solo solicita repuestos destinados a su zona (agrupados por sector cercano).",
+                { rMM.x + 20 * scale, rMM.y + 42 * scale }, fHelper, textSub);
+
+            // Selector de urgencia del pedido en salida
+            DrawTextClean(fontBold, "Urgencia del pedido:", { rMM.x + 20 * scale, rMM.y + 76 * scale }, fHelper, textMain);
+            for (int p = 1; p <= 3; p++) {
+                Rectangle rUp = { rMM.x + 178 * scale + (p - 1) * 116 * scale, rMM.y + 70 * scale, 108 * scale, 32 * scale };
+                if (DrawBtn(fontBold, rUp, GetPrioNombre(p), urgenciaRepartidor == p ? GetPrioColor(p) : cardBg,
+                    urgenciaRepartidor == p ? WHITE : borderCol, WHITE, fHelper, mousePos)) {
+                    urgenciaRepartidor = p;
+                }
             }
 
-            // [2] ALERTA INTELIGENTE EN ALMACENAMIENTO
-            else if (modal == MODAL_ALERTA_RACK) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "¡ALERTA INTELIGENTE DE ALMACENAMIENTO! [2]", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, accentRed);
-                DrawTextClean(customFont, "El paquete entrante tiene MENOR prioridad que el que", { mX + 25 * scale, mY + 70 * scale }, fontBody, textPrimary);
-                DrawTextClean(customFont, "esta en la cima del Rack. ¿Desea enterrar mercancia critica?", { mX + 25 * scale, mY + 95 * scale }, fontBody, accentAmber);
-
-                Rectangle recConfirm = { mX + 40 * scale, mY + mH - 60 * scale, (mW - 100 * scale) / 2, 40 * scale };
-                Rectangle recCancel = { mX + 60 * scale + (mW - 100 * scale) / 2, mY + mH - 60 * scale, (mW - 100 * scale) / 2, 40 * scale };
-
-                DrawRectangleRec(recConfirm, accentRed);
-                DrawTextClean(customFont, "[S] Confirmar/Forzar", { recConfirm.x + 20 * scale, recConfirm.y + 12 * scale }, fontSmall, textPrimary);
-
-                DrawRectangleRec(recCancel, cardBg);
-                DrawRectangleLinesEx(recCancel, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "[N] Cancelar", { recCancel.x + 40 * scale, recCancel.y + 12 * scale }, fontSmall, textPrimary);
-
-                if (IsKeyPressed(KEY_S) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recConfirm))) {
-                    manager.procesarAlmacenamiento(true); msgEstado = "[2] Forzado a Rack."; modal = NINGUNO;
-                }
-                if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_ESCAPE) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recCancel))) modal = NINGUNO;
+            // Boton destacado para pedir un grupo cercano en el mismo sector
+            if (DrawBtn(fontBold, { rMM.x + 20 * scale, rMM.y + 112 * scale, mw - 40 * scale, 38 * scale },
+                "Pedir Grupo Cercano (Mismo Sector, hasta 3 repuestos)", greenCol, WHITE, WHITE, fBody, mousePos)) {
+                int cantPed = wes.solicitarGrupoCercanoZona(lineaMiniMenu, urgenciaRepartidor, 3);
+                msgSalida = (cantPed > 0)
+                    ? (lineaObj.nombre + " pidio grupo cercano (" + std::to_string(cantPed) + " repuestos).")
+                    : ("No hay repuestos disponibles para " + lineaObj.zonaAsignada + ".");
+                colMsgSalida = (cantPed > 0) ? GetColor(0x81C784FF) : amberCol;
+                lineaMiniMenu = 0;
             }
 
-            // [4] DESPACHO POR LOTES
-            else if (modal == MODAL_BATCH) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "[4] DESPACHO POR LOTES (BATCH)", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, textPrimary);
-                DrawTextClean(customFont, "Ingrese la cantidad de paquetes a despachar:", { mX + 25 * scale, mY + 70 * scale }, fontBody, textPrimary);
-                Rectangle recB = { mX + 25 * scale, mY + 95 * scale, mW - 50 * scale, 35 * scale };
+            // Lista de disponibles para esa zona agrupados por Sector A / B / C
+            auto disponibles = manager.obtenerDisponiblesPorZona(lineaObj.zonaAsignada);
+            float listY = rMM.y + 162 * scale;
+            if (disponibles.empty()) {
+                DrawTextClean(fontReg, "No hay repuestos disponibles en almacen para esta zona.",
+                    { rMM.x + 24 * scale, listY + 30 * scale }, fBody, textSub);
+            } else {
+                for (size_t i = 0; i < disponibles.size() && i < 6; i++) {
+                    const auto& pk = disponibles[i];
+                    Rectangle rRow = { rMM.x + 20 * scale, listY + i * 48 * scale, mw - 40 * scale, 42 * scale };
+                    DrawRectangleRounded(rRow, 0.1f, 4, cardBg);
+                    DrawRectangleRoundedLines(rRow, 0.1f, 4, pk.solicitadoPorMensajero ? GOLD : borderCol);
 
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recB)) campoActivo = 0;
+                    DrawTextClean(fontBold, TextFormat("[%s] #%d %s (%s) - %s",
+                        pk.sectorDestino.c_str(), pk.id, pk.descripcion.c_str(), pk.categoria.c_str(), pk.estado.c_str()),
+                        { rRow.x + 12 * scale, rRow.y + 11 * scale }, fHelper, textMain);
 
-                DrawRectangleRec(recB, cardBg);
-                DrawRectangleLinesEx(recB, 1.0f * scale, accentBlue);
-                std::string tb = bufBatch; if (mCursor) tb += "|";
-                DrawTextClean(customFont, tb.c_str(), { recB.x + 10 * scale, recB.y + 8 * scale }, fontBody, textPrimary);
-
-                int k = GetCharPressed();
-                while (k > 0) { if (strlen(bufBatch) < 5 && k >= '0' && k <= '9') { int l = strlen(bufBatch); bufBatch[l] = k; bufBatch[l + 1] = '\0'; } k = GetCharPressed(); }
-                if (IsKeyPressed(KEY_BACKSPACE) && strlen(bufBatch) > 0) bufBatch[strlen(bufBatch) - 1] = '\0';
-
-                Rectangle recProc = { mX + 25 * scale, mY + mH - 50 * scale, (mW - 60 * scale) / 2, 38 * scale };
-                Rectangle recCancB = { mX + 35 * scale + (mW - 60 * scale) / 2, mY + mH - 50 * scale, (mW - 60 * scale) / 2, 38 * scale };
-
-                DrawRectangleRec(recProc, accentGreen);
-                DrawTextClean(customFont, "[ENTER] Procesar Lote", { recProc.x + 20 * scale, recProc.y + 10 * scale }, fontSmall, textPrimary);
-
-                DrawRectangleRec(recCancB, cardBg);
-                DrawRectangleLinesEx(recCancB, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Cancelar (ESC)", { recCancB.x + 40 * scale, recCancB.y + 10 * scale }, fontSmall, textPrimary);
-
-                auto intentProc = [&]() {
-                    if (strlen(bufBatch) > 0) {
-                        int c = std::stoi(bufBatch);
-                        int proc = manager.despacharPorLotes(c);
-                        msgEstado = "[4] Lote procesado: " + std::to_string(proc) + " paquetes despachados.";
-                        bufBatch[0] = '\0'; modal = NINGUNO;
+                    Rectangle rBtnPed = { rRow.x + rRow.width - 118 * scale, rRow.y + 5 * scale, 106 * scale, 32 * scale };
+                    const char* lblPed = pk.solicitadoPorMensajero ? "Solicitado" : "Pedir";
+                    if (DrawBtn(fontBold, rBtnPed, lblPed, pk.solicitadoPorMensajero ? GOLD : blueCol,
+                        WHITE, pk.solicitadoPorMensajero ? BLACK : WHITE, fHelper, mousePos)) {
+                        if (wes.solicitarPaqueteRepartidor(pk.id, lineaMiniMenu, urgenciaRepartidor)) {
+                            msgSalida = "Solicitado #" + std::to_string(pk.id) + " (" + pk.sectorDestino + ") para " + lineaObj.zonaAsignada + ".";
+                            colMsgSalida = GetColor(0x81C784FF);
+                        }
                     }
-                    };
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recProc)) intentProc();
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recCancB)) modal = NINGUNO;
-                if (IsKeyPressed(KEY_ENTER)) intentProc();
-                if (IsKeyPressed(KEY_ESCAPE)) modal = NINGUNO;
+                }
             }
 
-            // [6] RASTREAR PEDIDO (TRACKING)
-            else if (modal == MODAL_TRACKING) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "[6] RASTREAR PEDIDO (TRACKING POR ID)", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, textPrimary);
-                DrawTextClean(customFont, "Ingrese ID a buscar:", { mX + 25 * scale, mY + 55 * scale }, fontBody, textPrimary);
-                Rectangle recT = { mX + 25 * scale, mY + 75 * scale, mW - 50 * scale, 32 * scale };
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recT)) campoActivo = 0;
-
-                DrawRectangleRec(recT, cardBg);
-                DrawRectangleLinesEx(recT, 1.0f * scale, accentBlue);
-                std::string tt = bufTrack; if (mCursor) tt += "|";
-                DrawTextClean(customFont, tt.c_str(), { recT.x + 10 * scale, recT.y + 6 * scale }, fontBody, textPrimary);
-
-                int k = GetCharPressed();
-                while (k > 0) { if (strlen(bufTrack) < 8 && k >= '0' && k <= '9') { int l = strlen(bufTrack); bufTrack[l] = k; bufTrack[l + 1] = '\0'; } k = GetCharPressed(); }
-                if (IsKeyPressed(KEY_BACKSPACE) && strlen(bufTrack) > 0) bufTrack[strlen(bufTrack) - 1] = '\0';
-
-                auto intentBuscar = [&]() {
-                    if (strlen(bufTrack) > 0) {
-                        trackingEncontrado = manager.rastrearPedido(std::stoi(bufTrack), trackingPedido, trackingProfundidad);
-                    }
-                    };
-
-                if (IsKeyPressed(KEY_ENTER)) intentBuscar();
-
-                if (trackingEncontrado) {
-                    DrawRectangle((int)(mX + 25 * scale), (int)(mY + 120 * scale), (int)(mW - 50 * scale), (int)(220 * scale), cardBg);
-                    DrawRectangleLinesEx({ mX + 25 * scale, mY + 120 * scale, mW - 50 * scale, 220 * scale }, 1.0f * scale, borderColor);
-
-                    DrawTextClean(customFont, TextFormat("ID: #%d", trackingPedido.id), { mX + 40 * scale, mY + 135 * scale }, fontBody, accentAmber);
-                    DrawTextClean(customFont, TextFormat("Descripcion: %s", trackingPedido.descripcion.c_str()), { mX + 40 * scale, mY + 165 * scale }, fontBody, textPrimary);
-                    DrawTextClean(customFont, TextFormat("Prioridad: %d", trackingPedido.prioridad), { mX + 40 * scale, mY + 195 * scale }, fontBody, textPrimary);
-                    DrawTextClean(customFont, TextFormat("Estado Actual: %s", trackingPedido.estado.c_str()), { mX + 40 * scale, mY + 225 * scale }, fontBody, accentGreen);
-
-                    if (trackingPedido.estado == "Almacenado") {
-                        DrawTextClean(customFont, TextFormat("Profundidad en Rack: Nivel %d desde la cima", trackingProfundidad), { mX + 40 * scale, mY + 255 * scale }, fontBody, accentBlue);
-                    }
-                    else if (trackingPedido.estado == "Despachado") {
-                        DrawTextClean(customFont, TextFormat("Robot Asignado: %s", trackingPedido.robotAsignado.c_str()), { mX + 40 * scale, mY + 255 * scale }, fontBody, accentAmber);
-                    }
-                }
-                else if (strlen(bufTrack) > 0) {
-                    DrawTextClean(customFont, "Pedido no encontrado en el sistema.", { mX + 25 * scale, mY + 125 * scale }, fontBody, accentRed);
-                }
-
-                Rectangle recCloseTrack = { mX + (mW - 180 * scale) / 2, mY + mH - 45 * scale, 180 * scale, 35 * scale };
-                DrawRectangleRec(recCloseTrack, cardBg);
-                DrawRectangleLinesEx(recCloseTrack, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Cerrar (ESC)", { recCloseTrack.x + 40 * scale, recCloseTrack.y + 10 * scale }, fontSmall, textPrimary);
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recCloseTrack)) modal = NINGUNO;
-                if (IsKeyPressed(KEY_ESCAPE)) modal = NINGUNO;
+            if (DrawBtn(fontBold, { rMM.x + (mw - 180 * scale) * 0.5f, rMM.y + mh - 52 * scale, 180 * scale, 38 * scale },
+                "Cerrar (ESC)", cardBg, borderCol, textMain, fBody, mousePos)) {
+                lineaMiniMenu = 0;
             }
+        }
 
-            // [8] SIMULACIÓN DE PAQUETES
-            else if (modal == MODAL_SIMULACION) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "[8] SIMULACION: CARGAR N ALEATORIOS", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, textPrimary);
-                DrawTextClean(customFont, "Cantidad de paquetes de 4 digitos a generar:", { mX + 25 * scale, mY + 70 * scale }, fontBody, textPrimary);
-                Rectangle recS = { mX + 25 * scale, mY + 95 * scale, mW - 50 * scale, 35 * scale };
+        // =========================================================================
+        // MODALES GLOBALES (AYUDA Y REINICIO)
+        // =========================================================================
+        if (mostrarGuia) {
+            DrawRectangle(0, 0, sw, sh, GetColor(0x000000DD));
+            Rectangle rG = { (sw - 780 * scale) * 0.5f, (sh - 470 * scale) * 0.5f, 780 * scale, 470 * scale };
+            DrawRectangleRounded(rG, 0.03f, 8, panelBg);
+            DrawRectangleRoundedLines(rG, 0.03f, 8, blueCol);
+            DrawTextClean(fontBold, "GUIA RAPIDA DEL ALMACEN DE REPUESTOS", { rG.x + 24 * scale, rG.y + 18 * scale }, fTitle, textMain);
 
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recS)) campoActivo = 0;
-
-                DrawRectangleRec(recS, cardBg);
-                DrawRectangleLinesEx(recS, 1.0f * scale, accentBlue);
-                std::string ts = bufSim; if (mCursor) ts += "|";
-                DrawTextClean(customFont, ts.c_str(), { recS.x + 10 * scale, recS.y + 8 * scale }, fontBody, textPrimary);
-
-                int k = GetCharPressed();
-                while (k > 0) { if (strlen(bufSim) < 5 && k >= '0' && k <= '9') { int l = strlen(bufSim); bufSim[l] = k; bufSim[l + 1] = '\0'; } k = GetCharPressed(); }
-                if (IsKeyPressed(KEY_BACKSPACE) && strlen(bufSim) > 0) bufSim[strlen(bufSim) - 1] = '\0';
-
-                Rectangle recGen = { mX + 25 * scale, mY + mH - 50 * scale, (mW - 60 * scale) / 2, 38 * scale };
-                Rectangle recCancS = { mX + 35 * scale + (mW - 60 * scale) / 2, mY + mH - 50 * scale, (mW - 60 * scale) / 2, 38 * scale };
-
-                DrawRectangleRec(recGen, accentGreen);
-                DrawTextClean(customFont, "[ENTER] Generar", { recGen.x + 30 * scale, recGen.y + 10 * scale }, fontSmall, textPrimary);
-
-                DrawRectangleRec(recCancS, cardBg);
-                DrawRectangleLinesEx(recCancS, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Cancelar (ESC)", { recCancS.x + 40 * scale, recCancS.y + 10 * scale }, fontSmall, textPrimary);
-
-                auto intentSim = [&]() {
-                    if (strlen(bufSim) > 0) {
-                        int cant = std::stoi(bufSim);
-                        manager.generarCargaSimulada(cant);
-                        msgEstado = "[8] Generados " + std::to_string(cant) + " paquetes simulados.";
-                        bufSim[0] = '\0'; modal = NINGUNO;
-                    }
-                    };
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recGen)) intentSim();
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recCancS)) modal = NINGUNO;
-                if (IsKeyPressed(KEY_ENTER)) intentSim();
-                if (IsKeyPressed(KEY_ESCAPE)) modal = NINGUNO;
+            const char* gl[8] = {
+                "1. ENTRADA [F1]: Registre repuestos automotrices con sugerencias rapidas, categoria y zona.",
+                "   La cinta horizontal ingresa cada repuesto a su estanteria; 'Revertir' saca el ultimo.",
+                "2. ALMACEN [F2]: Vea espacio disponible por estanteria, zonas y administre los robots.",
+                "3. SALIDA [F3]: Use 'Elegir Paquetes' en cualquier linea de repartidor para pedir repuestos",
+                "   cercanos de su zona con la urgencia deseada.",
+                "4. MAPA [F4] y AUDITORIA [F5]: Buscador de repuestos, catalogo completo y ajustes.",
+                "5. PANTALLA COMPLETA: Use [ESC] para salir a ventana o [F11] para volver a pantalla completa."
+            };
+            for (int i = 0; i < 7; i++) {
+                DrawTextClean((i % 2 == 0) ? fontBold : fontReg, gl[i],
+                    { rG.x + 24 * scale, rG.y + (64 + i * 44) * scale }, fHelper, (i % 2 == 0) ? textMain : textSub);
             }
-
-            // [10] RECONFIGURACIÓN DE PARÁMETROS
-            else if (modal == MODAL_CONFIG) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "[10] CONFIGURACION DE FLOTA Y RACK", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, textPrimary);
-
-                DrawTextClean(customFont, "1. Nueva Cantidad de Robots:", { mX + 25 * scale, mY + 52 * scale }, fontSmall, textPrimary);
-                Rectangle recC1 = { mX + 25 * scale, mY + 70 * scale, mW - 50 * scale, 30 * scale };
-                DrawRectangleRec(recC1, (campoActivo == 0 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recC1, 1.0f * scale, (campoActivo == 0 ? accentBlue : borderColor));
-                std::string cr = bufRobots; if (campoActivo == 0 && mCursor) cr += "|";
-                DrawTextClean(customFont, cr.c_str(), { recC1.x + 10 * scale, recC1.y + 6 * scale }, fontSmall, textPrimary);
-
-                DrawTextClean(customFont, "2. Capacidad Max. Envíos por Robot:", { mX + 25 * scale, mY + 110 * scale }, fontSmall, textPrimary);
-                Rectangle recC2 = { mX + 25 * scale, mY + 128 * scale, mW - 50 * scale, 30 * scale };
-                DrawRectangleRec(recC2, (campoActivo == 1 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recC2, 1.0f * scale, (campoActivo == 1 ? accentBlue : borderColor));
-                std::string cb = bufCapBot; if (campoActivo == 1 && mCursor) cb += "|";
-                DrawTextClean(customFont, cb.c_str(), { recC2.x + 10 * scale, recC2.y + 6 * scale }, fontSmall, textPrimary);
-
-                DrawTextClean(customFont, "3. Capacidad Maxima del Rack:", { mX + 25 * scale, mY + 168 * scale }, fontSmall, textPrimary);
-                Rectangle recC3 = { mX + 25 * scale, mY + 186 * scale, mW - 50 * scale, 30 * scale };
-                DrawRectangleRec(recC3, (campoActivo == 2 ? cardBg : headerBg));
-                DrawRectangleLinesEx(recC3, 1.0f * scale, (campoActivo == 2 ? accentBlue : borderColor));
-                std::string ck = bufCapRack; if (campoActivo == 2 && mCursor) ck += "|";
-                DrawTextClean(customFont, ck.c_str(), { recC3.x + 10 * scale, recC3.y + 6 * scale }, fontSmall, textPrimary);
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                    if (CheckCollisionPointRec(mousePos, recC1)) campoActivo = 0;
-                    if (CheckCollisionPointRec(mousePos, recC2)) campoActivo = 1;
-                    if (CheckCollisionPointRec(mousePos, recC3)) campoActivo = 2;
-                }
-
-                if (IsKeyPressed(KEY_TAB)) campoActivo = (campoActivo + 1) % 3;
-
-                int k = GetCharPressed();
-                while (k > 0) {
-                    if (campoActivo == 0 && strlen(bufRobots) < 4 && k >= '0' && k <= '9') { int l = strlen(bufRobots); bufRobots[l] = k; bufRobots[l + 1] = '\0'; }
-                    else if (campoActivo == 1 && strlen(bufCapBot) < 4 && k >= '0' && k <= '9') { int l = strlen(bufCapBot); bufCapBot[l] = k; bufCapBot[l + 1] = '\0'; }
-                    else if (campoActivo == 2 && strlen(bufCapRack) < 4 && k >= '0' && k <= '9') { int l = strlen(bufCapRack); bufCapRack[l] = k; bufCapRack[l + 1] = '\0'; }
-                    k = GetCharPressed();
-                }
-
-                if (IsKeyPressed(KEY_BACKSPACE)) {
-                    if (campoActivo == 0 && strlen(bufRobots) > 0) bufRobots[strlen(bufRobots) - 1] = '\0';
-                    if (campoActivo == 1 && strlen(bufCapBot) > 0) bufCapBot[strlen(bufCapBot) - 1] = '\0';
-                    if (campoActivo == 2 && strlen(bufCapRack) > 0) bufCapRack[strlen(bufCapRack) - 1] = '\0';
-                }
-
-                if (!msgModalErr.empty()) {
-                    DrawTextClean(customFont, msgModalErr.c_str(), { mX + 25 * scale, mY + 230 * scale }, fontSmall, accentRed);
-                }
-
-                Rectangle recApply = { mX + 25 * scale, mY + mH - 50 * scale, (mW - 60 * scale) / 2, 38 * scale };
-                Rectangle recCancCfg = { mX + 35 * scale + (mW - 60 * scale) / 2, mY + mH - 50 * scale, (mW - 60 * scale) / 2, 38 * scale };
-
-                DrawRectangleRec(recApply, accentGreen);
-                DrawTextClean(customFont, "[ENTER] Aplicar Cambios", { recApply.x + 15 * scale, recApply.y + 10 * scale }, fontSmall, textPrimary);
-
-                DrawRectangleRec(recCancCfg, cardBg);
-                DrawRectangleLinesEx(recCancCfg, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "Cancelar (ESC)", { recCancCfg.x + 40 * scale, recCancCfg.y + 10 * scale }, fontSmall, textPrimary);
-
-                auto intentAplicarConfig = [&]() {
-                    if (strlen(bufRobots) == 0 || strlen(bufCapBot) == 0 || strlen(bufCapRack) == 0) {
-                        msgModalErr = "¡Error! Ingrese valores en todos los campos.";
-                        return;
-                    }
-                    int nRobots = std::stoi(bufRobots);
-                    int nCapBot = std::stoi(bufCapBot);
-                    int nCapRack = std::stoi(bufCapRack);
-
-                    if (nRobots <= 0 || nCapBot <= 0 || nCapRack <= 0) {
-                        msgModalErr = "¡Error! Los valores deben ser mayores a 0.";
-                        return;
-                    }
-
-                    manager.reconfigurarParametros(nRobots, nCapBot, nCapRack);
-                    msgEstado = "[10] Sistema reconfigurado: " + std::to_string(nRobots) + " Robots, Cap. Robot: " + std::to_string(nCapBot) + ", Cap. Rack: " + std::to_string(nCapRack);
-                    colEstado = accentGreen;
-                    modal = NINGUNO;
-                    };
-
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recApply)) intentAplicarConfig();
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recCancCfg)) modal = NINGUNO;
-
-                if (IsKeyPressed(KEY_ENTER)) {
-                    if (campoActivo == 0) campoActivo = 1;
-                    else if (campoActivo == 1) campoActivo = 2;
-                    else intentAplicarConfig();
-                }
-                if (IsKeyPressed(KEY_ESCAPE)) modal = NINGUNO;
+            if (DrawBtn(fontBold, { rG.x + (rG.width - 180 * scale) * 0.5f, rG.y + rG.height - 60 * scale, 180 * scale, 42 * scale },
+                "Cerrar (ESC)", blueCol, WHITE, WHITE, fBody, mousePos)) {
+                mostrarGuia = false;
             }
+        }
 
-            // [12] ELIMINAR HISTORIAL Y BORRAR CSV
-            else if (modal == MODAL_BORRAR_CSV) {
-                DrawRectangle((int)mX, (int)mY, (int)mW, (int)(38 * scale), headerBg);
-                DrawTextClean(customFont, "[12] ELIMINAR HISTORIAL PERSISTENTE", { mX + 15 * scale, mY + 10 * scale }, fontSubtitle, accentRed);
-                DrawTextClean(customFont, "¿Esta seguro de borrar 'data/inventario.csv' y vaciar la memoria?", { mX + 25 * scale, mY + 70 * scale }, fontBody, textPrimary);
-
-                Rectangle recDelete = { mX + 40 * scale, mY + mH - 60 * scale, (mW - 100 * scale) / 2, 40 * scale };
-                Rectangle recKeep = { mX + 60 * scale + (mW - 100 * scale) / 2, mY + mH - 60 * scale, (mW - 100 * scale) / 2, 40 * scale };
-
-                DrawRectangleRec(recDelete, accentRed);
-                DrawTextClean(customFont, "[S] Confirmar Borrado", { recDelete.x + 20 * scale, recDelete.y + 12 * scale }, fontSmall, textPrimary);
-
-                DrawRectangleRec(recKeep, cardBg);
-                DrawRectangleLinesEx(recKeep, 1.0f * scale, borderColor);
-                DrawTextClean(customFont, "[N] Cancelar", { recKeep.x + 40 * scale, recKeep.y + 12 * scale }, fontSmall, textPrimary);
-
-                if (IsKeyPressed(KEY_S) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recDelete))) {
-                    manager.eliminarHistorialYCSV();
-                    msgEstado = "[12] Historial eliminado y memoria vaciada.";
-                    modal = NINGUNO;
-                }
-                if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_ESCAPE) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, recKeep))) modal = NINGUNO;
+        if (confirmarReset) {
+            DrawRectangle(0, 0, sw, sh, GetColor(0x000000DD));
+            Rectangle rC = { (sw - 580 * scale) * 0.5f, (sh - 240 * scale) * 0.5f, 580 * scale, 240 * scale };
+            DrawRectangleRounded(rC, 0.04f, 8, panelBg);
+            DrawRectangleRoundedLines(rC, 0.04f, 8, redCol);
+            DrawTextClean(fontBold, "¿Reiniciar todo el almacen y borrar inventario.csv?", { rC.x + 28 * scale, rC.y + 56 * scale }, fTitle, textMain);
+            if (DrawBtn(fontBold, { rC.x + 40 * scale, rC.y + 150 * scale, 220 * scale, 46 * scale }, "Si, Reiniciar", redCol, WHITE, WHITE, fBody, mousePos)) {
+                manager.eliminarHistorialYCSV();
+                wes.reiniciarEstadoWES();
+                snprintf(bufInID, sizeof(bufInID), "%d", manager.obtenerSiguienteIdLibre(1001));
+                confirmarReset = false;
+            }
+            if (DrawBtn(fontBold, { rC.x + 310 * scale, rC.y + 150 * scale, 220 * scale, 46 * scale }, "Cancelar (ESC)", cardBg, borderCol, textMain, fBody, mousePos)) {
+                confirmarReset = false;
             }
         }
 
         EndDrawing();
     }
 
-    // ------------------- FINALIZACIÓN Y GUARDADO PERSISTENTE -------------------
     manager.guardarEnCSV("data/inventario.csv");
-    if (customFont.texture.id > 0) {
-        UnloadFont(customFont);
-    }
+    wes.exportarMetricasJSON("data/wes_metrics.json");
+    if (fontReg.texture.id > 0) UnloadFont(fontReg);
+    if (fontBold.texture.id > 0 && fontBold.texture.id != fontReg.texture.id) UnloadFont(fontBold);
     CloseWindow();
     return 0;
 }

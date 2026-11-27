@@ -4,27 +4,51 @@ project(SmartWarehouse CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# 1. Incluir encabezados del proyecto y de Raylib
+include(FetchContent)
+
+# 1. Dependencias modernas C++17 via FetchContent (nlohmann/json y spdlog)
+set(JSON_BuildTests OFF CACHE INTERNAL "")
+FetchContent_Declare(
+    nlohmann_json
+    URL https://github.com/nlohmann/json/archive/refs/tags/v3.11.3.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+
+set(SPDLOG_BUILD_EXAMPLE OFF CACHE INTERNAL "")
+set(SPDLOG_BUILD_TESTS OFF CACHE INTERNAL "")
+set(SPDLOG_BUILD_BENCH OFF CACHE INTERNAL "")
+FetchContent_Declare(
+    spdlog
+    URL https://github.com/gabime/spdlog/archive/refs/tags/v1.14.1.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+
+FetchContent_MakeAvailable(nlohmann_json spdlog)
+
+# 2. Encabezados del proyecto y de Raylib
 include_directories(
     ${CMAKE_SOURCE_DIR}/include
     ${CMAKE_SOURCE_DIR}/vendor/raylib/include
 )
 
-# 2. Ruta a la librería precompilada (.lib)
-link_directories(
-    ${CMAKE_SOURCE_DIR}/vendor/raylib/lib
-)
-
-# 3. Compilar los archivos fuente
-# (Si tienes un archivo src/Pedido.cpp u otro .cpp, agrégalo también aquí)
+# 3. Compilar los archivos fuente (capas base intactas + orquestador WES/FMS)
 add_executable(SmartWarehouse
     src/main.cpp
     src/WarehouseManager.cpp
+    src/WESController.cpp
 )
 
-# 4. Enlazar Raylib y librerías del sistema de Windows (incluyendo OpenGL)
+# 4. Seleccion de libreria estatica de Raylib segun compilador (KISS: MSVC y MinGW)
+if(MSVC)
+    set(RAYLIB_STATIC_LIB "${CMAKE_SOURCE_DIR}/vendor/raylib/lib/raylib.lib")
+else()
+    set(RAYLIB_STATIC_LIB "${CMAKE_SOURCE_DIR}/vendor/raylib/lib/libraylib.a")
+endif()
+
 target_link_libraries(SmartWarehouse PRIVATE
-    raylib
+    "${RAYLIB_STATIC_LIB}"
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog_header_only
     opengl32
     winmm
     gdi32
