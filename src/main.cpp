@@ -233,6 +233,8 @@ int main() {
     bool focusCfgCap = false;
 
     float timerCursor = 0.0f;
+    std::string toastDebug = "";
+    float timerToastDebug = 0.0f;
 
     Color bgDark    = GetColor(0x11141BFF);
     Color headerBg  = GetColor(0x191E2AFF);
@@ -249,6 +251,7 @@ int main() {
     while (!WindowShouldClose() && !salir) {
         float dt = GetFrameTime();
         timerCursor += dt;
+        if (timerToastDebug > 0.0f) timerToastDebug = std::max(0.0f, timerToastDebug - dt);
         bool cursorVis = (static_cast<int>(timerCursor * 2.4f) % 2 == 0);
 
         int sw = GetScreenWidth();
@@ -318,7 +321,10 @@ int main() {
                     if (IsKeyPressed(KEY_V)) wes.rotarVelocidad();
                     if (IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT)) wes.ajustarVelocidad(-0.25f);
                     if (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD)) wes.ajustarVelocidad(+0.25f);
-                    if (IsKeyPressed(KEY_SPACE)) wes.avanzarPasoManual();
+                    if (IsKeyPressed(KEY_SPACE)) {
+                        toastDebug = wes.avanzarPasoManual();
+                        timerToastDebug = 3.5f;
+                    }
                 }
                 if (IsKeyPressed(KEY_M)) wes.recargarTodosRobots();
             }
@@ -372,7 +378,8 @@ int main() {
             Rectangle rBtnPaso = { rBtnVelMas.x + rBtnVelMas.width + 5 * scale, 9 * scale, 122 * scale, 36 * scale };
             if (DrawBtn(fontBold, rBtnPaso, "+1 Paso (Debug)",
                 (!wes.esModoAutomatico() || wes.estaPausado()) ? amberCol : cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup) {
-                wes.avanzarPasoManual();
+                toastDebug = wes.avanzarPasoManual();
+                timerToastDebug = 3.5f;
             }
         }
 
@@ -1417,6 +1424,15 @@ int main() {
             if (DrawBtn(fontBold, { rC.x + 310 * scale, rC.y + 150 * scale, 220 * scale, 46 * scale }, "Cancelar (ESC)", cardBg, borderCol, textMain, fBody, mousePos)) {
                 confirmarReset = false;
             }
+        }
+
+        if (modoDebug && timerToastDebug > 0.0f && !toastDebug.empty()) {
+            Vector2 szToast = MeasureTextEx(fontBold, toastDebug.c_str(), fHelper, 1.0f);
+            float tw = std::min(static_cast<float>(sw) - 32 * scale, szToast.x + 28 * scale);
+            Rectangle rToast = { sw - tw - 16 * scale, sh - 44 * scale, tw, 32 * scale };
+            DrawRectangleRounded(rToast, 0.18f, 6, panelBg);
+            DrawRectangleRoundedLines(rToast, 0.18f, 6, amberCol);
+            DrawTextClean(fontBold, toastDebug.c_str(), { rToast.x + 14 * scale, rToast.y + 8 * scale }, fHelper, GetColor(0xFFD54FFF));
         }
 
         EndDrawing();

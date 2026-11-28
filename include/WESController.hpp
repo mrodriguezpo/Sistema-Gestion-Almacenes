@@ -84,7 +84,7 @@ private:
     void reconstruirMonticuloSalida();
     bool asignarSiguienteDeMonticulo();
     void verificarAlertasBateria();
-    void avanzarUnTickLogico();
+    std::string avanzarUnTickLogico(bool pasoForzado = false);
     void actualizarMetricas();
 
 public:
@@ -92,7 +92,7 @@ public:
     ~WESController();
 
     void actualizar(float dtReal);
-    void avanzarPasoManual();
+    std::string avanzarPasoManual();
 
     void setPausado(bool p);
     bool estaPausado() const { return pausado; }

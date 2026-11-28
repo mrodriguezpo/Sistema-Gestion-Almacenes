@@ -369,12 +369,18 @@ void WESController::verificarAlertasBateria() {
     }
 }
 
-void WESController::avanzarUnTickLogico() {
+std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
     tickActual++;
+    bool ejecutarFlujo = modoAutomatico || pasoForzado;
+    int almacenados = 0;
+    int asignados = 0;
+    int movidosAMR = 0;
+    int entregados = 0;
 
-    if (modoAutomatico) {
+    if (ejecutarFlujo) {
         if (manager.getCantidadEnRecepcion() > 0 && manager.getEspaciosLibresTotales() > 0) {
             if (manager.procesarAlmacenamiento(metricas.tiempoSimuladoSeg)) {
+                almacenados++;
                 registrarEvento("INFO", "Repuesto guardado en estanteria.");
             }
         }
@@ -388,13 +394,20 @@ void WESController::avanzarUnTickLogico() {
     reconstruirMonticuloSalida();
     verificarAlertasBateria();
 
-    if (modoAutomatico) {
-        while (asignarSiguienteDeMonticulo()) {}
+    if (pasoForzado) {
+        if (asignarSiguienteDeMonticulo()) {
+            asignados++;
+        }
+    } else if (modoAutomatico) {
+        while (asignarSiguienteDeMonticulo()) {
+            asignados++;
+        }
     }
 
     for (auto& r : flotaAMR) {
         if (r.estado != EstadoAMR::IDLE && r.estado != EstadoAMR::RECARGANDO) {
             r.tiempoActivoTotal += intervaloTickSeg;
+            movidosAMR++;
         }
 
         if (r.estado == EstadoAMR::RECOGIENDO_RACK) {
@@ -426,6 +439,7 @@ void WESController::avanzarUnTickLogico() {
 
                     int idxLinea = std::clamp(r.idLineaDestino - 1, 0, 2);
                     lineasSalida[idxLinea].colaEntrega.enqueue(ped);
+                    entregados++;
 
                     double espera = std::max(0.0, metricas.tiempoSimuladoSeg - ped.tiempoIngresoRack);
                     sumaTiemposEspera += espera;
@@ -478,6 +492,17 @@ void WESController::avanzarUnTickLogico() {
 
     reconstruirMonticuloSalida();
     actualizarMetricas();
+
+    std::string resumen = "[PASO #" + std::to_string(tickActual) + "] ";
+    if (almacenados == 0 && asignados == 0 && movidosAMR == 0 && entregados == 0) {
+        resumen += "Sin cambios (cinta vacia y sin pedidos de repartidor).";
+    } else {
+        resumen += "Cinta->Est: +" + std::to_string(almacenados)
+                 + " | Asignados: " + std::to_string(asignados)
+                 + " | Robots activos: " + std::to_string(movidosAMR)
+                 + " | Entregas: " + std::to_string(entregados);
+    }
+    return resumen;
 }
 
 void WESController::actualizarMetricas() {
@@ -514,9 +539,14 @@ void WESController::actualizar(float dtReal) {
     }
 }
 
-void WESController::avanzarPasoManual() {
+std::string WESController::avanzarPasoManual() {
+    if (modoAutomatico && !pausado) {
+        pausado = true;
+    }
     metricas.tiempoSimuladoSeg += intervaloTickSeg;
-    avanzarUnTickLogico();
+    std::string resumen = avanzarUnTickLogico(true);
+    registrarEvento("INFO", resumen);
+    return resumen;
 }
 
 void WESController::exportarMetricasJSON(const std::string& rutaArchivo) const {
