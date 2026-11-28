@@ -220,6 +220,10 @@ int main() {
     char bufAudBusq[32] = "";
     bool focusAudBusq = true;
     int paginaCat = 0;
+    int filtroCat = 0;    // 0: Todas, 1: Delicado, 2: Pesado, 3: Irregular
+    int filtroEstado = 0; // 0: Todos, 1: Almacenado, 2: En Espera, 3: Despachado
+    int filtroZona = 0;   // 0: Todas, 1: Zona Norte, 2: Zona Centro, 3: Zona Sur
+    int ordenCat = 0;     // 0: Recientes, 1: ID (Asc), 2: Nombre (A-Z), 3: Categoria, 4: Zona
     int paginaInc = 0;
     Pedido pedEncontrado;
     int posEnCola = -1;
@@ -765,20 +769,31 @@ int main() {
                 int ocup = manager.getCantidadEnCarril(c);
                 int cap  = manager.getCapacidadPorCarril(c);
 
-                DrawRectangleRounded(rE, 0.08f, 6, cardBg);
-                DrawRectangleRoundedLines(rE, 0.08f, 6, cCat);
+                bool hoverEst = !hayPopup && CheckCollisionPointRec(mousePos, rE);
+                DrawRectangleRounded(rE, 0.08f, 6, hoverEst ? ColorBrightness(cardBg, 0.08f) : cardBg);
+                DrawRectangleRoundedLines(rE, 0.08f, 6, hoverEst ? WHITE : cCat);
+
+                if (hoverEst && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                    filtroCat = c;
+                    filtroEstado = 0;
+                    filtroZona = 0;
+                    paginaCat = 0;
+                    menuActual = MENU_AUDITORIA;
+                    tabAud = AUD_CATALOGO;
+                }
 
                 const char* tituloEst = (c == 1)
                     ? "Estanteria Delicado (Compactos - 60%)"
                     : ((c == 2) ? "Estanteria Pesado (Grandes - 25%)"
                                 : "Estanteria Irregular (Voluminosos - 15%)");
-                DrawTextClean(fontBold, tituloEst, { rE.x + 14 * scale, rE.y + 8 * scale }, fBody, cCat);
+                DrawTextClean(fontBold, tituloEst, { rE.x + 14 * scale, rE.y + 8 * scale }, 14.5f * scale, cCat);
 
                 int pctOcup = (cap > 0) ? static_cast<int>((static_cast<float>(ocup) / static_cast<float>(cap)) * 100.0f + 0.5f) : 0;
-                const char* lblEstadoEst = TextFormat("Ocupado: %d / %d (%d%%)  |  Libre: %d", ocup, cap, pctOcup, std::max(0, cap - ocup));
-                Vector2 szEstadoEst = MeasureTextEx(fontBold, lblEstadoEst, fHelper, 0.5f);
+                const char* lblEstadoEst = TextFormat("Ocup: %d/%d (%d%%) | Libre: %d", ocup, cap, pctOcup, std::max(0, cap - ocup));
+                float fEstInfo = 12.5f * scale;
+                Vector2 szEstadoEst = MeasureTextEx(fontBold, lblEstadoEst, fEstInfo, 1.0f);
                 DrawTextClean(fontBold, lblEstadoEst,
-                    { rE.x + rE.width - szEstadoEst.x - 14 * scale, rE.y + 10 * scale }, fHelper, textMain);
+                    { rE.x + rE.width - szEstadoEst.x - 16 * scale, rE.y + 9 * scale }, fEstInfo, textMain);
 
                 // Barra de ocupacion proporcional al volumen real de la estanteria
                 float ratioEst = (cap > 0) ? std::clamp(static_cast<float>(ocup) / static_cast<float>(cap), 0.0f, 1.0f) : 0.0f;
@@ -838,16 +853,22 @@ int main() {
                     DrawRectangleLinesEx(rCel, 1.0f, cellOcc ? ColorAlpha(WHITE, 0.35f) : gridFreeBorder);
                 }
 
-                // Pie compacto con resumen del frente de cola y solicitudes de repartidor
+                // Pie compacto con resumen del frente de cola y acceso directo al catalogo
                 float footY = rE.y + estH - 18 * scale;
                 if (!vRk.empty()) {
-                    DrawTextClean(fontReg, TextFormat("Primero: #%d %s (%s)   |   Pedidos por repartidor: %d",
-                        vRk[0].id, vRk[0].descripcion.substr(0, 22).c_str(), vRk[0].zonaDestino.substr(5).c_str(), pedidosRep),
+                    DrawTextClean(fontReg, TextFormat("Primero: #%d %s (%s)  |  Pedidos: %d",
+                        vRk[0].id, vRk[0].descripcion.substr(0, 18).c_str(), vRk[0].zonaDestino.substr(5).c_str(), pedidosRep),
                         { rE.x + 14 * scale, footY }, 12.0f * scale, textSub);
                 } else {
                     DrawTextClean(fontReg, "Estanteria disponible sin repuestos guardados.",
                         { rE.x + 14 * scale, footY }, 12.0f * scale, textSub);
                 }
+
+                const char* lblVer = "Ver catalogo ->";
+                Vector2 szVer = MeasureTextEx(hoverEst ? fontBold : fontReg, lblVer, 11.5f * scale, 1.0f);
+                DrawTextClean(hoverEst ? fontBold : fontReg, lblVer,
+                    { rE.x + rE.width - szVer.x - 16 * scale, footY }, 11.5f * scale,
+                    hoverEst ? GetColor(0x90CAF9FF) : textSub);
             }
 
             // --- DERECHA: GESTION DE ROBOTS Y SUS TIPOS ---
@@ -1182,29 +1203,130 @@ int main() {
                 }
             }
 
-            // --- TAB 5.2: CATALOGO COMPLETO ---
+            // --- TAB 5.2: CATALOGO COMPLETO (CON FILTROS Y ORDENAMIENTO) ---
             else if (tabAud == AUD_CATALOGO) {
+                float fx = rAud.x + 18 * scale;
+                float fy = subY;
+                float fh = 34.0f * scale;
+                float fGap = 6.0f * scale;
+
+                const char* catFilLbls[4] = { "Todas", "Delicado", "Pesado", "Irregular" };
+                float catFilWs[4] = { 76 * scale, 92 * scale, 82 * scale, 92 * scale };
+                for (int fc = 0; fc < 4; fc++) {
+                    Rectangle rFc = { fx, fy, catFilWs[fc], fh };
+                    Color bgFc = (filtroCat == fc) ? ((fc == 0) ? blueCol : GetCatColor(catFilLbls[fc])) : cardBg;
+                    if (DrawBtn(fontBold, rFc, catFilLbls[fc], bgFc,
+                        filtroCat == fc ? WHITE : borderCol, WHITE, 12.5f * scale, mousePos) && !hayPopup) {
+                        filtroCat = fc;
+                        paginaCat = 0;
+                    }
+                    fx += catFilWs[fc] + fGap;
+                }
+
+                const char* estLbls[4] = { "Estado: Todos", "Almacenado", "En Espera", "Despachado" };
+                Rectangle rEstFil = { fx, fy, 168 * scale, fh };
+                if (DrawBtn(fontBold, rEstFil, estLbls[filtroEstado],
+                    filtroEstado > 0 ? blueCol : cardBg, filtroEstado > 0 ? WHITE : borderCol, WHITE, 12.5f * scale, mousePos) && !hayPopup) {
+                    filtroEstado = (filtroEstado + 1) % 4;
+                    paginaCat = 0;
+                }
+                fx += rEstFil.width + fGap;
+
+                const char* zonFilLbls[4] = { "Zona: Todas", "Zona Norte", "Zona Centro", "Zona Sur" };
+                Rectangle rZonFil = { fx, fy, 146 * scale, fh };
+                Color zFilCol = (filtroZona > 0) ? GetZonaColor(zonFilLbls[filtroZona]) : cardBg;
+                if (DrawBtn(fontBold, rZonFil, zonFilLbls[filtroZona], zFilCol,
+                    filtroZona > 0 ? WHITE : borderCol, WHITE, 12.5f * scale, mousePos) && !hayPopup) {
+                    filtroZona = (filtroZona + 1) % 4;
+                    paginaCat = 0;
+                }
+                fx += rZonFil.width + fGap;
+
+                const char* ordLbls[5] = { "Orden: Recientes", "Orden: ID", "Orden: Nombre", "Orden: Categoria", "Orden: Zona" };
+                Rectangle rOrd = { fx, fy, 184 * scale, fh };
+                if (DrawBtn(fontBold, rOrd, ordLbls[ordenCat],
+                    ordenCat > 0 ? amberCol : cardBg, ordenCat > 0 ? WHITE : borderCol, WHITE, 12.5f * scale, mousePos) && !hayPopup) {
+                    ordenCat = (ordenCat + 1) % 5;
+                    paginaCat = 0;
+                }
+                fx += rOrd.width + fGap;
+
+                float limW = std::max(72 * scale, (rAud.x + bodyW - 18 * scale) - fx);
+                if (DrawBtn(fontBold, { fx, fy, limW, fh }, "Limpiar",
+                    cardBg, borderCol, textSub, 12.5f * scale, mousePos) && !hayPopup) {
+                    filtroCat = 0;
+                    filtroEstado = 0;
+                    filtroZona = 0;
+                    ordenCat = 0;
+                    paginaCat = 0;
+                }
+
                 const auto& cat = manager.getCatalogoGlobal();
+                std::vector<Pedido> catFiltrado;
+                catFiltrado.reserve(cat.size());
+                for (const auto& p : cat) {
+                    if (filtroCat > 0 && p.categoria != catFilLbls[filtroCat]) continue;
+                    if (filtroEstado == 1 && p.estado != "Almacenado") continue;
+                    if (filtroEstado == 2 && p.estado != "En Espera") continue;
+                    if (filtroEstado == 3 && p.estado != "Despachado") continue;
+                    if (filtroZona > 0 && p.zonaDestino != zonFilLbls[filtroZona]) continue;
+                    catFiltrado.push_back(p);
+                }
+
+                if (ordenCat == 0) {
+                    std::reverse(catFiltrado.begin(), catFiltrado.end());
+                } else if (ordenCat == 1) {
+                    std::sort(catFiltrado.begin(), catFiltrado.end(), [](const Pedido& a, const Pedido& b) {
+                        return a.id < b.id;
+                    });
+                } else if (ordenCat == 2) {
+                    std::sort(catFiltrado.begin(), catFiltrado.end(), [](const Pedido& a, const Pedido& b) {
+                        if (a.descripcion != b.descripcion) return a.descripcion < b.descripcion;
+                        return a.id < b.id;
+                    });
+                } else if (ordenCat == 3) {
+                    std::sort(catFiltrado.begin(), catFiltrado.end(), [](const Pedido& a, const Pedido& b) {
+                        if (a.categoria != b.categoria) return a.categoria < b.categoria;
+                        return a.id < b.id;
+                    });
+                } else if (ordenCat == 4) {
+                    std::sort(catFiltrado.begin(), catFiltrado.end(), [](const Pedido& a, const Pedido& b) {
+                        if (a.zonaDestino != b.zonaDestino) return a.zonaDestino < b.zonaDestino;
+                        if (a.sectorDestino != b.sectorDestino) return a.sectorDestino < b.sectorDestino;
+                        return a.id < b.id;
+                    });
+                }
+
                 int porPag = 7;
-                int totPag = cat.empty() ? 1 : static_cast<int>(ceil(static_cast<double>(cat.size()) / porPag));
+                int totPag = catFiltrado.empty() ? 1 : static_cast<int>(ceil(static_cast<double>(catFiltrado.size()) / porPag));
                 paginaCat = std::clamp(paginaCat, 0, totPag - 1);
 
-                int ini = paginaCat * porPag;
-                int fin = std::min(static_cast<int>(cat.size()), ini + porPag);
-                for (int i = ini; i < fin; i++) {
-                    const auto& p = cat[i];
-                    Rectangle rRow = { rAud.x + 18 * scale, subY + (i - ini) * 52 * scale, bodyW - 36 * scale, 46 * scale };
-                    DrawRectangleRounded(rRow, 0.1f, 4, cardBg);
-                    DrawRectangleRoundedLines(rRow, 0.1f, 4, borderCol);
-                    DrawTextClean(fontBold, TextFormat("#%d | %s | %s | %s (%s) | %s",
-                        p.id, p.descripcion.c_str(), p.categoria.c_str(), p.zonaDestino.c_str(), p.sectorDestino.c_str(), p.estado.c_str()),
-                        { rRow.x + 12 * scale, rRow.y + 14 * scale }, fHelper, textMain);
+                float listCatY = subY + 46 * scale;
+                if (catFiltrado.empty()) {
+                    DrawTextClean(fontReg, "No hay repuestos que coincidan con los filtros seleccionados.",
+                        { rAud.x + 20 * scale, listCatY + 24 * scale }, fBody, textSub);
+                } else {
+                    int ini = paginaCat * porPag;
+                    int fin = std::min(static_cast<int>(catFiltrado.size()), ini + porPag);
+                    for (int i = ini; i < fin; i++) {
+                        const auto& p = catFiltrado[i];
+                        Rectangle rRow = { rAud.x + 18 * scale, listCatY + (i - ini) * 48 * scale, bodyW - 36 * scale, 42 * scale };
+                        Color cRowCat = GetCatColor(p.categoria);
+                        DrawRectangleRounded(rRow, 0.1f, 4, cardBg);
+                        DrawRectangleRoundedLines(rRow, 0.1f, 4, borderCol);
+                        DrawRectangleRec({ rRow.x + 2 * scale, rRow.y + 4 * scale, 5 * scale, rRow.height - 8 * scale }, cRowCat);
+                        DrawTextClean(fontBold, TextFormat("#%d | %s | %s | %s (%s) | %s%s",
+                            p.id, p.descripcion.c_str(), p.categoria.c_str(), p.zonaDestino.c_str(), p.sectorDestino.c_str(),
+                            p.estado.c_str(), p.solicitadoPorMensajero ? " [Pedido]" : ""),
+                            { rRow.x + 16 * scale, rRow.y + 12 * scale }, fHelper, textMain);
+                    }
                 }
 
                 float py = rAud.y + rAud.height - 52 * scale;
                 if (DrawBtn(fontBold, { rAud.x + 18 * scale, py, 120 * scale, 38 * scale }, "< Anterior", cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup && paginaCat > 0) paginaCat--;
                 if (DrawBtn(fontBold, { rAud.x + 148 * scale, py, 120 * scale, 38 * scale }, "Siguiente >", cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup && paginaCat < totPag - 1) paginaCat++;
-                DrawTextClean(fontBold, TextFormat("Pagina %d / %d (Total: %d)", paginaCat + 1, totPag, static_cast<int>(cat.size())),
+                DrawTextClean(fontBold, TextFormat("Pagina %d / %d (Mostrando: %d de %d)",
+                    paginaCat + 1, totPag, static_cast<int>(catFiltrado.size()), static_cast<int>(cat.size())),
                     { rAud.x + 286 * scale, py + 10 * scale }, fHelper, textSub);
             }
 
