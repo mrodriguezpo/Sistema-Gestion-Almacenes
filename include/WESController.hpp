@@ -66,6 +66,7 @@ private:
     bool modoAutomatico = true;
     bool pausado = false;
     float velocidadSim = 1.0f;
+    static constexpr float FACTOR_VELOCIDAD_BASE = 0.70f; // Velocidad base realista (-30%)
     int tickActual = 0;
     double acumuladorTick = 0.0;
     double intervaloTickSeg = 0.25;
@@ -102,7 +103,10 @@ public:
     void alternarModoAutomatico() { setModoAutomatico(!modoAutomatico); }
 
     void rotarVelocidad();
+    void setVelocidad(float nuevaVel);
+    void ajustarVelocidad(float delta);
     float getVelocidad() const { return velocidadSim; }
+    float getVelocidadEfectiva() const { return velocidadSim * FACTOR_VELOCIDAD_BASE; }
 
     void agregarRobotDinamico(const std::string& categoriaOpcional = "");
     void inyectarRafagaPedidos(int cantidad = 5);

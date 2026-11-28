@@ -193,6 +193,7 @@ int main() {
     bool confirmarReset = false;
     int lineaMiniMenu = 0; // 0 = cerrado, 1..3 = mini-menu abierto del repartidor
     int urgenciaRepartidor = 3;
+    bool modoDebug = false; // Inicia en Modo Normal; Ctrl+D alterna Modo Debug
     bool salir = false;
 
     // Estado de Entrada
@@ -261,6 +262,20 @@ int main() {
         Vector2 mousePos = GetMousePosition();
         wes.actualizar(dt);
 
+        // Alternar Modo Normal / Modo Debug con Ctrl + D (disponible en todo momento)
+        bool ctrlPresionado = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+        if (ctrlPresionado && IsKeyPressed(KEY_D)) {
+            modoDebug = !modoDebug;
+            if (!modoDebug) {
+                if (tabAud == AUD_AJUSTES) {
+                    tabAud = AUD_BUSCADOR;
+                    focusCfgCap = false;
+                }
+                if (!wes.esModoAutomatico()) wes.setModoAutomatico(true);
+                if (wes.estaPausado()) wes.setPausado(false);
+            }
+        }
+
         // Gestion de tecla ESC y F11 (prioridad: cerrar popup -> salir de pantalla completa)
         bool escConsumido = false;
         if (IsKeyPressed(KEY_F11)) {
@@ -295,10 +310,14 @@ int main() {
                                (menuActual == MENU_AUDITORIA && tabAud == AUD_BUSCADOR && focusAudBusq) ||
                                (menuActual == MENU_AUDITORIA && tabAud == AUD_AJUSTES && focusCfgCap);
             if (!escribiendo) {
-                if (IsKeyPressed(KEY_P)) wes.alternarPausa();
-                if (IsKeyPressed(KEY_A)) wes.alternarModoAutomatico();
-                if (IsKeyPressed(KEY_V)) wes.rotarVelocidad();
-                if (IsKeyPressed(KEY_SPACE)) wes.avanzarPasoManual();
+                if (modoDebug) {
+                    if (IsKeyPressed(KEY_P)) wes.alternarPausa();
+                    if (IsKeyPressed(KEY_A)) wes.alternarModoAutomatico();
+                    if (IsKeyPressed(KEY_V)) wes.rotarVelocidad();
+                    if (IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT)) wes.ajustarVelocidad(-0.25f);
+                    if (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD)) wes.ajustarVelocidad(+0.25f);
+                    if (IsKeyPressed(KEY_SPACE)) wes.avanzarPasoManual();
+                }
                 if (IsKeyPressed(KEY_M)) wes.recargarTodosRobots();
             }
         }
@@ -311,33 +330,48 @@ int main() {
         // =========================================================================
         float headerH = 54.0f * scale;
         DrawRectangle(0, 0, sw, static_cast<int>(headerH), headerBg);
-        DrawRectangle(0, static_cast<int>(headerH) - 2, sw, 2, borderCol);
+        DrawRectangle(0, static_cast<int>(headerH) - 2, sw, 2, modoDebug ? amberCol : borderCol);
 
         DrawTextClean(fontBold, "SMART WAREHOUSE", { 16 * scale, 14 * scale }, fHero, textMain);
 
         float gx = 246 * scale;
-        Rectangle rBtnAuto = { gx, 9 * scale, 148 * scale, 36 * scale };
-        if (DrawBtn(fontBold, rBtnAuto, wes.esModoAutomatico() ? "AUTO (Debug)" : "MANUAL (Debug)",
-            wes.esModoAutomatico() ? greenCol : amberCol, borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
-            wes.alternarModoAutomatico();
-        }
+        if (!modoDebug) {
+            DrawTextClean(fontReg, TextFormat("Modo Normal  |  Vel %.2fx  |  Ctrl+D: Modo Debug", wes.getVelocidad()),
+                { gx, 18 * scale }, fHelper, textSub);
+        } else {
+            Rectangle rBtnAuto = { gx, 9 * scale, 132 * scale, 36 * scale };
+            if (DrawBtn(fontBold, rBtnAuto, wes.esModoAutomatico() ? "AUTO (Debug)" : "MANUAL (Debug)",
+                wes.esModoAutomatico() ? greenCol : amberCol, borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
+                wes.alternarModoAutomatico();
+            }
 
-        Rectangle rBtnPausa = { rBtnAuto.x + rBtnAuto.width + 6 * scale, 9 * scale, 132 * scale, 36 * scale };
-        if (DrawBtn(fontBold, rBtnPausa, wes.estaPausado() ? "PAUSADO (Debug)" : "ACTIVO (Debug)",
-            wes.estaPausado() ? redCol : blueCol, borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
-            wes.alternarPausa();
-        }
+            Rectangle rBtnPausa = { rBtnAuto.x + rBtnAuto.width + 5 * scale, 9 * scale, 114 * scale, 36 * scale };
+            if (DrawBtn(fontBold, rBtnPausa, wes.estaPausado() ? "PAUSA (Debug)" : "ACTIVO (Debug)",
+                wes.estaPausado() ? redCol : blueCol, borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
+                wes.alternarPausa();
+            }
 
-        Rectangle rBtnVel = { rBtnPausa.x + rBtnPausa.width + 6 * scale, 9 * scale, 114 * scale, 36 * scale };
-        if (DrawBtn(fontBold, rBtnVel, TextFormat("Vel %dx (Debug)", static_cast<int>(wes.getVelocidad())),
-            cardBg, blueCol, textMain, fHelper, mousePos) && !hayPopup) {
-            wes.rotarVelocidad();
-        }
+            Rectangle rBtnVelMenos = { rBtnPausa.x + rBtnPausa.width + 5 * scale, 9 * scale, 30 * scale, 36 * scale };
+            if (DrawBtn(fontBold, rBtnVelMenos, "-", cardBg, borderCol, textMain, fBody, mousePos) && !hayPopup) {
+                wes.ajustarVelocidad(-0.25f);
+            }
 
-        Rectangle rBtnPaso = { rBtnVel.x + rBtnVel.width + 6 * scale, 9 * scale, 128 * scale, 36 * scale };
-        if (DrawBtn(fontBold, rBtnPaso, "+1 Paso (Debug)",
-            (!wes.esModoAutomatico() || wes.estaPausado()) ? amberCol : cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup) {
-            wes.avanzarPasoManual();
+            Rectangle rBtnVel = { rBtnVelMenos.x + rBtnVelMenos.width + 3 * scale, 9 * scale, 96 * scale, 36 * scale };
+            if (DrawBtn(fontBold, rBtnVel, TextFormat("Vel %.2fx", wes.getVelocidad()),
+                cardBg, blueCol, textMain, fHelper, mousePos) && !hayPopup) {
+                wes.rotarVelocidad();
+            }
+
+            Rectangle rBtnVelMas = { rBtnVel.x + rBtnVel.width + 3 * scale, 9 * scale, 30 * scale, 36 * scale };
+            if (DrawBtn(fontBold, rBtnVelMas, "+", cardBg, borderCol, textMain, fBody, mousePos) && !hayPopup) {
+                wes.ajustarVelocidad(+0.25f);
+            }
+
+            Rectangle rBtnPaso = { rBtnVelMas.x + rBtnVelMas.width + 5 * scale, 9 * scale, 122 * scale, 36 * scale };
+            if (DrawBtn(fontBold, rBtnPaso, "+1 Paso (Debug)",
+                (!wes.esModoAutomatico() || wes.estaPausado()) ? amberCol : cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup) {
+                wes.avanzarPasoManual();
+            }
         }
 
         Rectangle rBtnSalir = { sw - 86 * scale, 9 * scale, 74 * scale, 36 * scale };
@@ -485,7 +519,7 @@ int main() {
             }
 
             float actY = rLeft.y + rLeft.height - 54 * scale;
-            float b2W = (leftW - 42 * scale) * 0.56f;
+            float b2W = modoDebug ? ((leftW - 42 * scale) * 0.56f) : (leftW - 32 * scale);
             float b2W2 = (leftW - 42 * scale) - b2W;
             Rectangle rBtnReg = { rLeft.x + 16 * scale, actY, b2W, 42 * scale };
             Rectangle rBtnRaf = { rBtnReg.x + b2W + 10 * scale, actY, b2W2, 42 * scale };
@@ -518,7 +552,7 @@ int main() {
             if (!hayPopup && (DrawBtn(fontBold, rBtnReg, "INGRESAR A CINTA", greenCol, WHITE, WHITE, fBody, mousePos) || IsKeyPressed(KEY_ENTER))) {
                 registrar();
             }
-            if (!hayPopup && DrawBtn(fontBold, rBtnRaf, "+ Rafaga 5 (Debug)", blueCol, WHITE, WHITE, fBody, mousePos)) {
+            if (modoDebug && !hayPopup && DrawBtn(fontBold, rBtnRaf, "+ Rafaga 5 (Debug)", blueCol, WHITE, WHITE, fBody, mousePos)) {
                 wes.inyectarRafagaPedidos(5);
                 msgEntrada = "Se generaron 5 repuestos variados en la cinta.";
                 colMsgEntrada = GetColor(0x81C784FF);
@@ -528,7 +562,8 @@ int main() {
             DrawTextClean(fontBold, "FLUJO DE RECEPCION Y REVERSION", { rRight.x + 16 * scale, rRight.y + 12 * scale }, fTitle, GetColor(0xFFB74DFF));
 
             // 1) Cinta Horizontal (Cola visual: entra por la derecha, sale por la izquierda hacia estanteria)
-            Rectangle rCintaBox = { rRight.x + 16 * scale, rRight.y + 42 * scale, rightW - 32 * scale, 148 * scale };
+            float cintaH = modoDebug ? 148.0f * scale : 102.0f * scale;
+            Rectangle rCintaBox = { rRight.x + 16 * scale, rRight.y + 42 * scale, rightW - 32 * scale, cintaH };
             DrawRectangleRounded(rCintaBox, 0.06f, 6, cardBg);
             DrawRectangleRoundedLines(rCintaBox, 0.06f, 6, amberCol);
 
@@ -554,7 +589,7 @@ int main() {
                 }
             }
 
-            if (DrawBtn(fontBold, { rCintaBox.x + 12 * scale, rCintaBox.y + 100 * scale, rCintaBox.width - 24 * scale, 36 * scale },
+            if (modoDebug && DrawBtn(fontBold, { rCintaBox.x + 12 * scale, rCintaBox.y + 100 * scale, rCintaBox.width - 24 * scale, 36 * scale },
                 "Enviar Primero a Estanteria -> (Debug)", blueCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
                 wes.forzarAlmacenamientoManual();
             }
@@ -850,10 +885,11 @@ int main() {
             }
 
             if (!msgSalida.empty()) {
-                DrawTextClean(fontBold, msgSalida.c_str(), { rLeft.x + 16 * scale, rLeft.y + rLeft.height - 92 * scale }, fHelper, colMsgSalida);
+                float msgY = modoDebug ? (rLeft.y + rLeft.height - 92 * scale) : (rLeft.y + rLeft.height - 40 * scale);
+                DrawTextClean(fontBold, msgSalida.c_str(), { rLeft.x + 16 * scale, msgY }, fHelper, colMsgSalida);
             }
 
-            if (DrawBtn(fontBold, { rLeft.x + 16 * scale, rLeft.y + rLeft.height - 54 * scale, leftW - 32 * scale, 42 * scale },
+            if (modoDebug && DrawBtn(fontBold, { rLeft.x + 16 * scale, rLeft.y + rLeft.height - 54 * scale, leftW - 32 * scale, 42 * scale },
                 "Enviar Proximo a Linea -> (Debug)", blueCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
                 wes.forzarDespachoCimaMonticulo();
             }
@@ -959,9 +995,14 @@ int main() {
             DrawRectangleRounded(rAud, 0.02f, 6, panelBg);
             DrawRectangleRoundedLines(rAud, 0.02f, 6, borderCol);
 
-            float stW = (bodyW - 50 * scale) / 4.0f;
+            int numSubTabs = modoDebug ? 4 : 3;
+            if (!modoDebug && tabAud == AUD_AJUSTES) {
+                tabAud = AUD_BUSCADOR;
+                focusCfgCap = false;
+            }
+            float stW = (bodyW - 28 * scale - (numSubTabs - 1) * 7 * scale) / static_cast<float>(numSubTabs);
             const char* stNames[4] = { "Buscador de Repuestos", "Catalogo Completo", "Demoras y Pedidos", "Ajustes (Debug)" };
-            for (int s = 0; s < 4; s++) {
+            for (int s = 0; s < numSubTabs; s++) {
                 Rectangle rS = { rAud.x + 14 * scale + s * (stW + 7 * scale), rAud.y + 12 * scale, stW, 36 * scale };
                 if (DrawBtn(fontBold, rS, stNames[s], static_cast<int>(tabAud) == s ? blueCol : cardBg,
                     static_cast<int>(tabAud) == s ? WHITE : borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
@@ -1143,6 +1184,23 @@ int main() {
                     confirmarReset = true;
                 }
 
+                DrawTextClean(fontBold, "Velocidad de Funcionamiento (Debug):",
+                    { rAud.x + 18 * scale, subY + 202 * scale }, fBody, textMain);
+                DrawTextClean(fontReg, TextFormat("Multiplicador: %.2fx  |  Base realista -30%% (Efectiva: %.2fx)",
+                    wes.getVelocidad(), wes.getVelocidadEfectiva()),
+                    { rAud.x + 18 * scale, subY + 228 * scale }, fHelper, textSub);
+
+                const float presetsVel[7] = { 0.25f, 0.50f, 0.75f, 1.00f, 1.50f, 2.00f, 4.00f };
+                float pvW = (colW - 6 * 4 * scale) / 7.0f;
+                for (int v = 0; v < 7; v++) {
+                    Rectangle rPv = { rAud.x + 18 * scale + v * (pvW + 4 * scale), subY + 256 * scale, pvW, 36 * scale };
+                    bool actVel = (wes.getVelocidad() >= presetsVel[v] - 0.04f && wes.getVelocidad() <= presetsVel[v] + 0.04f);
+                    if (DrawBtn(fontBold, rPv, TextFormat("%.2gx", presetsVel[v]),
+                        actVel ? amberCol : cardBg, actVel ? WHITE : borderCol, WHITE, 12.0f * scale, mousePos) && !hayPopup) {
+                        wes.setVelocidad(presetsVel[v]);
+                    }
+                }
+
                 float lx = rAud.x + 32 * scale + colW;
                 DrawTextClean(fontBold, "REGISTRO DE EVENTOS (Debug):", { lx, subY }, fBody, GetColor(0xFFD54FFF));
                 Rectangle rLogArea = { lx, subY + 26 * scale, logW, bodyH - 110 * scale };
@@ -1252,8 +1310,8 @@ int main() {
                 "2. ALMACEN [F2]: Vea espacio disponible por estanteria, zonas y administre los robots.",
                 "3. SALIDA [F3]: Use 'Elegir Paquetes' en cualquier linea de repartidor para pedir repuestos",
                 "   cercanos de su zona con la urgencia deseada.",
-                "4. MAPA [F4] y AUDITORIA [F5]: Buscador de repuestos, catalogo completo y ajustes.",
-                "5. PANTALLA COMPLETA: Use [ESC] para salir a ventana o [F11] para volver a pantalla completa."
+                "4. MAPA [F4] y AUDITORIA [F5]: Buscador de repuestos, catalogo completo y demoras.",
+                "5. ATAJOS: [Ctrl+D] Modo Normal / Debug (velocidad y pasos), [ESC]/[F11] Pantalla."
             };
             for (int i = 0; i < 7; i++) {
                 DrawTextClean((i % 2 == 0) ? fontBold : fontReg, gl[i],

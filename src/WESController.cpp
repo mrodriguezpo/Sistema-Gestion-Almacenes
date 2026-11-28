@@ -5,6 +5,8 @@
 
 #include "WESController.hpp"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <filesystem>
 #include <sstream>
@@ -126,11 +128,24 @@ void WESController::setModoAutomatico(bool autoOn) {
         : "Modo MANUAL activado (control paso a paso).");
 }
 
+void WESController::setVelocidad(float nuevaVel) {
+    float acotada = std::clamp(nuevaVel, 0.25f, 4.0f);
+    velocidadSim = std::round(acotada * 100.0f) / 100.0f;
+    char bufVel[64];
+    std::snprintf(bufVel, sizeof(bufVel), "Velocidad (Debug): %.2fx", velocidadSim);
+    registrarEvento("INFO", bufVel);
+}
+
+void WESController::ajustarVelocidad(float delta) {
+    setVelocidad(velocidadSim + delta);
+}
+
 void WESController::rotarVelocidad() {
-    if (velocidadSim < 1.5f) velocidadSim = 2.0f;
-    else if (velocidadSim < 3.0f) velocidadSim = 4.0f;
-    else velocidadSim = 1.0f;
-    registrarEvento("INFO", "Velocidad: " + std::to_string(static_cast<int>(velocidadSim)) + "x.");
+    if (velocidadSim < 0.90f) setVelocidad(1.00f);
+    else if (velocidadSim < 1.40f) setVelocidad(1.50f);
+    else if (velocidadSim < 1.90f) setVelocidad(2.00f);
+    else if (velocidadSim < 3.50f) setVelocidad(4.00f);
+    else setVelocidad(0.50f);
 }
 
 void WESController::inyectarRafagaPedidos(int cantidad) {
@@ -482,7 +497,7 @@ void WESController::actualizarMetricas() {
 void WESController::actualizar(float dtReal) {
     if (pausado) return;
 
-    float dtSim = dtReal * velocidadSim;
+    float dtSim = dtReal * FACTOR_VELOCIDAD_BASE * velocidadSim;
     metricas.tiempoSimuladoSeg += dtSim;
 
     acumuladorTick += dtSim;
@@ -512,6 +527,7 @@ void WESController::exportarMetricasJSON(const std::string& rutaArchivo) const {
         j["sistema"] = "Smart Warehouse - Repuestos Automotrices";
         j["modo_automatico"] = modoAutomatico;
         j["velocidad"] = velocidadSim;
+        j["factor_velocidad_base"] = FACTOR_VELOCIDAD_BASE;
         j["tick_actual"] = tickActual;
 
         j["metricas"]["tiempo_simulado_seg"] = metricas.tiempoSimuladoSeg;
