@@ -1208,52 +1208,51 @@ int main() {
                 float fx = rAud.x + 18 * scale;
                 float fy = subY;
                 float fh = 34.0f * scale;
-                float fGap = 6.0f * scale;
+                float fGap = 8.0f * scale;
+                float limW = 110.0f * scale;
+                float filtroW = (bodyW - 36.0f * scale - limW - fGap * 4.0f) / 4.0f;
 
-                const char* catFilLbls[4] = { "Todas", "Delicado", "Pesado", "Irregular" };
-                float catFilWs[4] = { 76 * scale, 92 * scale, 82 * scale, 92 * scale };
-                for (int fc = 0; fc < 4; fc++) {
-                    Rectangle rFc = { fx, fy, catFilWs[fc], fh };
-                    Color bgFc = (filtroCat == fc) ? ((fc == 0) ? blueCol : GetCatColor(catFilLbls[fc])) : cardBg;
-                    if (DrawBtn(fontBold, rFc, catFilLbls[fc], bgFc,
-                        filtroCat == fc ? WHITE : borderCol, WHITE, 12.5f * scale, mousePos) && !hayPopup) {
-                        filtroCat = fc;
-                        paginaCat = 0;
-                    }
-                    fx += catFilWs[fc] + fGap;
+                const char* catFilVals[4] = { "", "Delicado", "Pesado", "Irregular" };
+                const char* catFilLbls[4] = { "Categoria: Todas", "Cat: Delicado", "Cat: Pesado", "Cat: Irregular" };
+                Rectangle rCatFil = { fx, fy, filtroW, fh };
+                Color bgCatFil = (filtroCat > 0) ? GetCatColor(catFilVals[filtroCat]) : cardBg;
+                if (DrawBtn(fontBold, rCatFil, catFilLbls[filtroCat], bgCatFil,
+                    filtroCat > 0 ? WHITE : borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
+                    filtroCat = (filtroCat + 1) % 4;
+                    paginaCat = 0;
                 }
+                fx += filtroW + fGap;
 
                 const char* estLbls[4] = { "Estado: Todos", "Almacenado", "En Espera", "Despachado" };
-                Rectangle rEstFil = { fx, fy, 168 * scale, fh };
+                Rectangle rEstFil = { fx, fy, filtroW, fh };
                 if (DrawBtn(fontBold, rEstFil, estLbls[filtroEstado],
-                    filtroEstado > 0 ? blueCol : cardBg, filtroEstado > 0 ? WHITE : borderCol, WHITE, 12.5f * scale, mousePos) && !hayPopup) {
+                    filtroEstado > 0 ? blueCol : cardBg, filtroEstado > 0 ? WHITE : borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
                     filtroEstado = (filtroEstado + 1) % 4;
                     paginaCat = 0;
                 }
-                fx += rEstFil.width + fGap;
+                fx += filtroW + fGap;
 
                 const char* zonFilLbls[4] = { "Zona: Todas", "Zona Norte", "Zona Centro", "Zona Sur" };
-                Rectangle rZonFil = { fx, fy, 146 * scale, fh };
+                Rectangle rZonFil = { fx, fy, filtroW, fh };
                 Color zFilCol = (filtroZona > 0) ? GetZonaColor(zonFilLbls[filtroZona]) : cardBg;
                 if (DrawBtn(fontBold, rZonFil, zonFilLbls[filtroZona], zFilCol,
-                    filtroZona > 0 ? WHITE : borderCol, WHITE, 12.5f * scale, mousePos) && !hayPopup) {
+                    filtroZona > 0 ? WHITE : borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
                     filtroZona = (filtroZona + 1) % 4;
                     paginaCat = 0;
                 }
-                fx += rZonFil.width + fGap;
+                fx += filtroW + fGap;
 
                 const char* ordLbls[5] = { "Orden: Recientes", "Orden: ID", "Orden: Nombre", "Orden: Categoria", "Orden: Zona" };
-                Rectangle rOrd = { fx, fy, 184 * scale, fh };
+                Rectangle rOrd = { fx, fy, filtroW, fh };
                 if (DrawBtn(fontBold, rOrd, ordLbls[ordenCat],
-                    ordenCat > 0 ? amberCol : cardBg, ordenCat > 0 ? WHITE : borderCol, WHITE, 12.5f * scale, mousePos) && !hayPopup) {
+                    ordenCat > 0 ? amberCol : cardBg, ordenCat > 0 ? WHITE : borderCol, WHITE, fHelper, mousePos) && !hayPopup) {
                     ordenCat = (ordenCat + 1) % 5;
                     paginaCat = 0;
                 }
-                fx += rOrd.width + fGap;
+                fx += filtroW + fGap;
 
-                float limW = std::max(72 * scale, (rAud.x + bodyW - 18 * scale) - fx);
                 if (DrawBtn(fontBold, { fx, fy, limW, fh }, "Limpiar",
-                    cardBg, borderCol, textSub, 12.5f * scale, mousePos) && !hayPopup) {
+                    cardBg, borderCol, textSub, fHelper, mousePos) && !hayPopup) {
                     filtroCat = 0;
                     filtroEstado = 0;
                     filtroZona = 0;
@@ -1265,7 +1264,7 @@ int main() {
                 std::vector<Pedido> catFiltrado;
                 catFiltrado.reserve(cat.size());
                 for (const auto& p : cat) {
-                    if (filtroCat > 0 && p.categoria != catFilLbls[filtroCat]) continue;
+                    if (filtroCat > 0 && p.categoria != catFilVals[filtroCat]) continue;
                     if (filtroEstado == 1 && p.estado != "Almacenado") continue;
                     if (filtroEstado == 2 && p.estado != "En Espera") continue;
                     if (filtroEstado == 3 && p.estado != "Despachado") continue;
