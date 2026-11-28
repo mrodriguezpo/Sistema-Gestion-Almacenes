@@ -90,20 +90,22 @@ static int ExtraerIdDeTexto(const std::string& txt) {
     try { return std::stoi(digitos); } catch (...) { return -1; }
 }
 
-static void CapturarTexto(char* buf, size_t maxLen, bool soloNumeros) {
+static void CapturarTexto(char* buf, size_t maxLen, bool soloNumeros, bool* rechazoCaracter = nullptr) {
     int k = GetCharPressed();
     while (k > 0) {
         size_t len = strlen(buf);
-        if (len < maxLen) {
-            bool valido = soloNumeros ? (k >= '0' && k <= '9') : (k >= 32 && k <= 125);
-            if (valido) {
+        bool valido = soloNumeros ? (k >= '0' && k <= '9') : (k >= 32 && k <= 125);
+        if (valido) {
+            if (len < maxLen) {
                 buf[len] = static_cast<char>(k);
                 buf[len + 1] = '\0';
             }
+        } else if (soloNumeros && k >= 32 && k <= 125 && rechazoCaracter != nullptr) {
+            *rechazoCaracter = true;
         }
         k = GetCharPressed();
     }
-    if (IsKeyPressed(KEY_BACKSPACE)) {
+    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
         size_t len = strlen(buf);
         if (len > 0) buf[len - 1] = '\0';
     }
@@ -434,18 +436,34 @@ int main() {
             DrawTextClean(fontBold, "INGRESO DE REPUESTOS AUTOMOTRICES", { rLeft.x + 16 * scale, rLeft.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
             DrawTextClean(fontReg, "Escanee el repuesto, su categoria fisica y la zona de envio.", { rLeft.x + 16 * scale, rLeft.y + 38 * scale }, fHelper, textSub);
 
-            DrawTextClean(fontBold, "ID del Repuesto:", { rLeft.x + 16 * scale, rLeft.y + 64 * scale }, fBody, textMain);
+            DrawTextClean(fontBold, "Codigo / ID Numerico del Repuesto:", { rLeft.x + 16 * scale, rLeft.y + 64 * scale }, fBody, textMain);
             Rectangle rInID = { rLeft.x + 16 * scale, rLeft.y + 88 * scale, leftW - 148 * scale, 36 * scale };
             Rectangle rBtnAutoID = { rInID.x + rInID.width + 10 * scale, rInID.y, 106 * scale, 36 * scale };
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, rInID) && !hayPopup) campoEntrada = 0;
             DrawRectangleRec(rInID, campoEntrada == 0 ? cardBg : headerBg);
             DrawRectangleLinesEx(rInID, 2.0f, campoEntrada == 0 ? blueCol : borderCol);
-            std::string sID = bufInID;
-            if (campoEntrada == 0 && cursorVis) sID += "|";
-            DrawTextClean(fontBold, sID.c_str(), { rInID.x + 10 * scale, rInID.y + 8 * scale }, fBody, textMain);
+            if (strlen(bufInID) == 0) {
+                const char* phID = (campoEntrada == 0 && cursorVis) ? "| Solo numeros (ej: 1001)" : "Solo numeros (ej: 1001)";
+                DrawTextClean(fontReg, phID, { rInID.x + 10 * scale, rInID.y + 9 * scale }, fHelper, textSub);
+            } else {
+                std::string sID = bufInID;
+                if (campoEntrada == 0 && cursorVis) sID += "|";
+                DrawTextClean(fontBold, sID.c_str(), { rInID.x + 10 * scale, rInID.y + 8 * scale }, fBody, textMain);
+            }
 
             if (DrawBtn(fontBold, rBtnAutoID, "Auto ID", cardBg, blueCol, textMain, fHelper, mousePos) && !hayPopup) {
-                snprintf(bufInID, sizeof(bufInID), "%d", manager.obtenerSiguienteIdLibre(1001));
+                int baseAuto = 1001;
+                if (strlen(bufInID) > 0) {
+                    try {
+                        int actualID = std::stoi(bufInID);
+                        if (actualID >= 1001) baseAuto = actualID + 1;
+                    } catch (...) {}
+                }
+                int nuevoID = manager.obtenerSiguienteIdLibre(baseAuto);
+                snprintf(bufInID, sizeof(bufInID), "%d", nuevoID);
+                campoEntrada = 1;
+                msgEntrada = "ID automatico asignado: #" + std::to_string(nuevoID);
+                colMsgEntrada = GetColor(0x90CAF9FF);
             }
 
             DrawTextClean(fontBold, "Nombre del Repuesto:", { rLeft.x + 16 * scale, rLeft.y + 132 * scale }, fBody, textMain);
@@ -460,8 +478,16 @@ int main() {
 
             if (!hayPopup) {
                 if (IsKeyPressed(KEY_TAB)) campoEntrada = (campoEntrada == 0) ? 1 : 0;
-                if (campoEntrada == 0) CapturarTexto(bufInID, 8, true);
-                else CapturarTexto(bufInDesc, 36, false);
+                if (campoEntrada == 0) {
+                    bool rechazoNoNum = false;
+                    CapturarTexto(bufInID, 8, true, &rechazoNoNum);
+                    if (rechazoNoNum) {
+                        msgEntrada = "El ID solo acepta numeros (ej: 1001). Use 'Auto ID' para generarlo.";
+                        colMsgEntrada = amberCol;
+                    }
+                } else {
+                    CapturarTexto(bufInDesc, 36, false);
+                }
             }
 
             // Sugerencias en vivo del catalogo de repuestos
@@ -525,10 +551,13 @@ int main() {
             Rectangle rBtnRaf = { rBtnReg.x + b2W + 10 * scale, actY, b2W2, 42 * scale };
 
             auto registrar = [&]() {
-                if (strlen(bufInID) == 0 || strlen(bufInDesc) == 0) {
-                    msgEntrada = "Ingrese ID y nombre del repuesto.";
+                if (strlen(bufInDesc) == 0) {
+                    msgEntrada = "Ingrese el nombre del repuesto.";
                     colMsgEntrada = GetColor(0xFF8A80FF);
                     return;
+                }
+                if (strlen(bufInID) == 0) {
+                    snprintf(bufInID, sizeof(bufInID), "%d", manager.obtenerSiguienteIdLibre(1001));
                 }
                 int idN = 0;
                 try { idN = std::stoi(bufInID); } catch (...) { idN = 0; }
