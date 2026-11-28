@@ -443,38 +443,44 @@ int main() {
             DrawTextClean(fontBold, "INGRESO DE REPUESTOS AUTOMOTRICES", { rLeft.x + 16 * scale, rLeft.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
             DrawTextClean(fontReg, "Escanee el repuesto, su categoria fisica y la zona de envio.", { rLeft.x + 16 * scale, rLeft.y + 38 * scale }, fHelper, textSub);
 
-            DrawTextClean(fontBold, "Codigo / ID Numerico del Repuesto:", { rLeft.x + 16 * scale, rLeft.y + 64 * scale }, fBody, textMain);
-            Rectangle rInID = { rLeft.x + 16 * scale, rLeft.y + 88 * scale, leftW - 148 * scale, 36 * scale };
-            Rectangle rBtnAutoID = { rInID.x + rInID.width + 10 * scale, rInID.y, 106 * scale, 36 * scale };
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, rInID) && !hayPopup) campoEntrada = 0;
-            DrawRectangleRec(rInID, campoEntrada == 0 ? cardBg : headerBg);
-            DrawRectangleLinesEx(rInID, 2.0f, campoEntrada == 0 ? blueCol : borderCol);
-            if (strlen(bufInID) == 0) {
-                const char* phID = (campoEntrada == 0 && cursorVis) ? "| Solo numeros (ej: 1001)" : "Solo numeros (ej: 1001)";
-                DrawTextClean(fontReg, phID, { rInID.x + 10 * scale, rInID.y + 9 * scale }, fHelper, textSub);
-            } else {
-                std::string sID = bufInID;
-                if (campoEntrada == 0 && cursorVis) sID += "|";
-                DrawTextClean(fontBold, sID.c_str(), { rInID.x + 10 * scale, rInID.y + 8 * scale }, fBody, textMain);
-            }
-
-            if (DrawBtn(fontBold, rBtnAutoID, "Auto ID", cardBg, blueCol, textMain, fHelper, mousePos) && !hayPopup) {
-                int baseAuto = 1001;
-                if (strlen(bufInID) > 0) {
-                    try {
-                        int actualID = std::stoi(bufInID);
-                        if (actualID >= 1001) baseAuto = actualID + 1;
-                    } catch (...) {}
+            if (modoDebug) {
+                DrawTextClean(fontBold, "Codigo / ID Numerico (Debug):", { rLeft.x + 16 * scale, rLeft.y + 64 * scale }, fBody, textMain);
+                Rectangle rInID = { rLeft.x + 16 * scale, rLeft.y + 88 * scale, leftW - 158 * scale, 36 * scale };
+                Rectangle rBtnAutoID = { rInID.x + rInID.width + 10 * scale, rInID.y, 116 * scale, 36 * scale };
+                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, rInID) && !hayPopup) campoEntrada = 0;
+                DrawRectangleRec(rInID, campoEntrada == 0 ? cardBg : headerBg);
+                DrawRectangleLinesEx(rInID, 2.0f, campoEntrada == 0 ? blueCol : borderCol);
+                if (strlen(bufInID) == 0) {
+                    const char* phID = (campoEntrada == 0 && cursorVis) ? "| Solo numeros (ej: 1001)" : "Solo numeros (ej: 1001)";
+                    DrawTextClean(fontReg, phID, { rInID.x + 10 * scale, rInID.y + 9 * scale }, fHelper, textSub);
+                } else {
+                    std::string sID = bufInID;
+                    if (campoEntrada == 0 && cursorVis) sID += "|";
+                    DrawTextClean(fontBold, sID.c_str(), { rInID.x + 10 * scale, rInID.y + 8 * scale }, fBody, textMain);
                 }
-                int nuevoID = manager.obtenerSiguienteIdLibre(baseAuto);
-                snprintf(bufInID, sizeof(bufInID), "%d", nuevoID);
+
+                if (DrawBtn(fontBold, rBtnAutoID, "Auto ID (Debug)", cardBg, blueCol, textMain, 12.0f * scale, mousePos) && !hayPopup) {
+                    int baseAuto = 1001;
+                    if (strlen(bufInID) > 0) {
+                        try {
+                            int actualID = std::stoi(bufInID);
+                            if (actualID >= 1001) baseAuto = actualID + 1;
+                        } catch (...) {}
+                    }
+                    int nuevoID = manager.obtenerSiguienteIdLibre(baseAuto);
+                    snprintf(bufInID, sizeof(bufInID), "%d", nuevoID);
+                    campoEntrada = 1;
+                    msgEntrada = "ID automatico asignado: #" + std::to_string(nuevoID);
+                    colMsgEntrada = GetColor(0x90CAF9FF);
+                }
+            } else {
                 campoEntrada = 1;
-                msgEntrada = "ID automatico asignado: #" + std::to_string(nuevoID);
-                colMsgEntrada = GetColor(0x90CAF9FF);
             }
 
-            DrawTextClean(fontBold, "Nombre del Repuesto:", { rLeft.x + 16 * scale, rLeft.y + 132 * scale }, fBody, textMain);
-            Rectangle rInDesc = { rLeft.x + 16 * scale, rLeft.y + 156 * scale, leftW - 32 * scale, 36 * scale };
+            float descLblY = modoDebug ? (rLeft.y + 132 * scale) : (rLeft.y + 68 * scale);
+            float descBoxY = modoDebug ? (rLeft.y + 156 * scale) : (rLeft.y + 92 * scale);
+            DrawTextClean(fontBold, "Nombre del Repuesto:", { rLeft.x + 16 * scale, descLblY }, fBody, textMain);
+            Rectangle rInDesc = { rLeft.x + 16 * scale, descBoxY, leftW - 32 * scale, 36 * scale };
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, rInDesc) && !hayPopup) campoEntrada = 1;
             DrawRectangleRec(rInDesc, campoEntrada == 1 ? cardBg : headerBg);
             DrawRectangleLinesEx(rInDesc, 2.0f, campoEntrada == 1 ? blueCol : borderCol);
@@ -484,8 +490,8 @@ int main() {
                 { rInDesc.x + 10 * scale, rInDesc.y + 8 * scale }, fHelper, sDesc.empty() ? textSub : textMain);
 
             if (!hayPopup) {
-                if (IsKeyPressed(KEY_TAB)) campoEntrada = (campoEntrada == 0) ? 1 : 0;
-                if (campoEntrada == 0) {
+                if (modoDebug && IsKeyPressed(KEY_TAB)) campoEntrada = (campoEntrada == 0) ? 1 : 0;
+                if (modoDebug && campoEntrada == 0) {
                     bool rechazoNoNum = false;
                     CapturarTexto(bufInID, 8, true, &rechazoNoNum);
                     if (rechazoNoNum) {
@@ -563,7 +569,7 @@ int main() {
                     colMsgEntrada = GetColor(0xFF8A80FF);
                     return;
                 }
-                if (strlen(bufInID) == 0) {
+                if (!modoDebug || strlen(bufInID) == 0) {
                     snprintf(bufInID, sizeof(bufInID), "%d", manager.obtenerSiguienteIdLibre(1001));
                 }
                 int idN = 0;
