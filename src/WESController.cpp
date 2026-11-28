@@ -167,7 +167,7 @@ void WESController::forzarAlmacenamientoManual() {
 void WESController::forzarDespachoCimaMonticulo() {
     reconstruirMonticuloSalida();
     if (!asignarSiguienteDeMonticulo()) {
-        registrarEvento("WARN", "[MANUAL] Sin despachos pendientes o sin robots libres.");
+        registrarEvento("WARN", "[MANUAL] Sin pedidos solicitados por repartidores o sin robots libres.");
     }
 }
 
@@ -212,7 +212,7 @@ int WESController::solicitarGrupoCercanoZona(int idLinea, int urgenciaSalida, in
     int solicitados = 0;
     for (const auto& p : disponibles) {
         if (solicitados >= maxPaquetes) break;
-        if (p.sectorDestino == mejorSector && pedidosEnCursoAMR.count(p.id) == 0) {
+        if (!p.solicitadoPorMensajero && p.sectorDestino == mejorSector && pedidosEnCursoAMR.count(p.id) == 0) {
             if (manager.marcarSolicitadoPorMensajero(p.id, idLinea, urgenciaSalida)) {
                 solicitados++;
             }
@@ -278,7 +278,8 @@ void WESController::reconstruirMonticuloSalida() {
         for (size_t i = 0; i < vec.size(); i++) {
             const Pedido& p = vec[i];
             if (pedidosEnCursoAMR.count(p.id) > 0) continue;
-            if (i > 0 && !p.solicitadoPorMensajero) continue;
+            // Los repuestos permanecen guardados en estanteria hasta que un repartidor los solicite
+            if (!p.solicitadoPorMensajero) continue;
 
             TareaSalida t;
             t.idTarea = contadorIdTareas++;
