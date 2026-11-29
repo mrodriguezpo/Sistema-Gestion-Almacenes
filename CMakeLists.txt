@@ -55,3 +55,13 @@ target_link_libraries(SmartWarehouse PRIVATE
     user32
     shell32
 )
+
+if(MINGW)
+    target_link_options(SmartWarehouse PRIVATE
+        -static
+        -static-libgcc
+        -static-libstdc++
+        -s
+        -mwindows
+    )
+endif()
