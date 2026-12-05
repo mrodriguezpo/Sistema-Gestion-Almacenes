@@ -213,6 +213,9 @@ int main() {
     std::string msgEntrada = "";
     Color colMsgEntrada = GREEN;
 
+    // Estado de Almacen (0: Columnas 3 Pisos, 1..3: Piso 1..3, 4: Completa 180/75/45)
+    int vistaAlmacen = 0;
+
     // Estado de Salida
     std::string msgSalida = "";
     Color colMsgSalida = GREEN;
@@ -760,6 +763,24 @@ int main() {
             DrawRectangleRoundedLines(rEstBox, 0.02f, 6, borderCol);
             DrawTextClean(fontBold, "ESTADO DE LAS 3 ESTANTERIAS DEL ALMACEN", { rEstBox.x + 16 * scale, rEstBox.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
 
+            const char* lblsVistaAlm[5] = {
+                "Vista: Pisos (Columnas)",
+                "Vista: Piso 1",
+                "Vista: Piso 2",
+                "Vista: Piso 3",
+                "Vista: Completa (180/75/45)"
+            };
+            Rectangle rBtnVistaAlm = {
+                rEstBox.x + racksW - 220 * scale,
+                rEstBox.y + 8 * scale,
+                204 * scale,
+                28 * scale
+            };
+            if (DrawBtn(fontBold, rBtnVistaAlm, lblsVistaAlm[vistaAlmacen],
+                        cardBg, blueCol, WHITE, 12.0f * scale, mousePos) && !hayPopup) {
+                vistaAlmacen = (vistaAlmacen + 1) % 5;
+            }
+
             float estTopY = rEstBox.y + 48 * scale;
             float estH = (lowerH - 64 * scale - 20 * scale) / 3.0f;
             for (int c = 1; c <= 3; c++) {
@@ -805,71 +826,132 @@ int main() {
                     DrawRectangleRounded(rBarFill, 0.5f, 4, cCat);
                 }
 
-                // Matriz optima de cuadritos representando los espacios reales (180 / 75 / 45)
-                // En Irregular (c == 3), cada repuesto voluminoso ocupa 2 tiles contiguos (90 tiles = 45 pares).
+                // Matriz con tamanos reales en tiles:
+                // Delicado = 1 tile (1x1), Pesado = 2 tiles (2x1), Irregular = 4 tiles (2x2).
+                // Soporta Vista Columnas (3 pisos apilados con barrita que se enrojece), Piso 1..3 o Completa (180/75/45).
                 auto vRk = manager.getCarrilRackVector(c);
-                const int tilesPorItem = (c == 3) ? 2 : 1;
-                int colsMat = (c == 1) ? 36 : ((c == 2) ? 25 : 30);
-                int filasBase = (c == 1) ? 5 : 3;
-                int totalItems = (cap <= 240) ? std::max(1, cap) : ((colsMat * filasBase) / tilesPorItem);
-                int itemsPorFila = std::max(1, colsMat / tilesPorItem);
-                int filasMat = std::max(1, (totalItems + itemsPorFila - 1) / itemsPorFila);
-
-                float matX = rE.x + 14 * scale;
-                float matY = rE.y + 42 * scale;
-                float matW = rE.width - 28 * scale;
-                float matH = estH - 64 * scale;
-                float gap = 2.0f * scale;
-                float cellW = (matW - (colsMat - 1) * gap) / static_cast<float>(colsMat);
-                float cellH = (matH - (filasMat - 1) * gap) / static_cast<float>(filasMat);
+                const int tileW = (c == 1) ? 1 : 2;
+                const int tileH = (c == 3) ? 2 : 1;
+                constexpr int NUM_PISOS = 3;
 
                 int pedidosRep = 0;
                 for (const auto& pk : vRk) {
                     if (pk.solicitadoPorMensajero) pedidosRep++;
                 }
 
-                int celdasOcup = (cap <= 240)
-                    ? std::min(totalItems, ocup)
-                    : static_cast<int>(ratioEst * static_cast<float>(totalItems) + 0.5f);
-                int celdasPed = (cap <= 240)
-                    ? pedidosRep
-                    : ((ocup > 0 && pedidosRep > 0)
-                        ? std::max(1, static_cast<int>((static_cast<float>(pedidosRep) / static_cast<float>(ocup)) * celdasOcup + 0.5f))
-                        : 0);
-
+                float matX = rE.x + 14 * scale;
+                float matY = rE.y + 42 * scale;
+                float matW = rE.width - 28 * scale;
+                float matH = estH - 64 * scale;
+                float gap = 2.0f * scale;
                 Color gridFreeBorder = GetColor(0x2B3648FF);
-                for (int idx = 0; idx < totalItems; idx++) {
-                    int fila = idx / itemsPorFila;
-                    int col  = (idx % itemsPorFila) * tilesPorItem;
-                    float wItem = (tilesPorItem == 2) ? (2.0f * cellW + gap) : cellW;
-                    Rectangle rCel = {
-                        matX + col * (cellW + gap),
-                        matY + fila * (cellH + gap),
-                        wItem,
-                        cellH
+
+                auto lerpColor = [](Color a, Color b, float t) -> Color {
+                    t = std::clamp(t, 0.0f, 1.0f);
+                    return Color{
+                        static_cast<unsigned char>(a.r + (b.r - a.r) * t),
+                        static_cast<unsigned char>(a.g + (b.g - a.g) * t),
+                        static_cast<unsigned char>(a.b + (b.b - a.b) * t),
+                        255
                     };
-                    bool cellOcc = (idx < celdasOcup);
-                    Color cellCol = headerBg;
-                    if (cellOcc) {
-                        bool cellPed = (cap <= 240) ? vRk[idx].solicitadoPorMensajero : (idx < celdasPed);
-                        cellCol = cellPed ? GOLD : cCat;
-                    }
-                    if (!cellOcc && tilesPorItem == 2) {
-                        // Mostrar los 2 tiles base libres antes de ser ocupados por un repuesto irregular
-                        Rectangle rT1 = { rCel.x, rCel.y, cellW, cellH };
-                        Rectangle rT2 = { rCel.x + cellW + gap, rCel.y, cellW, cellH };
-                        DrawRectangleRec(rT1, headerBg);
-                        DrawRectangleLinesEx(rT1, 1.0f, gridFreeBorder);
-                        DrawRectangleRec(rT2, headerBg);
-                        DrawRectangleLinesEx(rT2, 1.0f, gridFreeBorder);
-                    } else {
-                        DrawRectangleRec(rCel, cellCol);
-                        DrawRectangleLinesEx(rCel, 1.0f, cellOcc ? ColorAlpha(WHITE, 0.35f) : gridFreeBorder);
-                        if (cellOcc && tilesPorItem == 2) {
-                            float midX = rCel.x + cellW + gap * 0.5f;
-                            DrawLineEx({ midX, rCel.y + 2.0f }, { midX, rCel.y + rCel.height - 2.0f },
-                                       1.0f, ColorAlpha(BLACK, 0.25f));
+                };
+
+                if (vistaAlmacen == 0) {
+                    // Vista Columnas (3 pisos apilados por columna, con barrita vertical y color enrojecido)
+                    int numColsLogicas = std::max(1, (cap + NUM_PISOS - 1) / NUM_PISOS);
+                    int colsPorFila = (c == 1) ? 30 : ((c == 2) ? 25 : 15);
+                    int filasLogicas = std::max(1, (numColsLogicas + colsPorFila - 1) / colsPorFila);
+                    int totalTileCols = colsPorFila * tileW;
+                    int totalTileRows = filasLogicas * tileH;
+                    float unitW = (matW - (totalTileCols - 1) * gap) / static_cast<float>(totalTileCols);
+                    float unitH = (matH - (totalTileRows - 1) * gap) / static_cast<float>(totalTileRows);
+
+                    for (int colIdx = 0; colIdx < numColsLogicas; colIdx++) {
+                        int rLog = colIdx / colsPorFila;
+                        int cLog = colIdx % colsPorFila;
+                        float x = matX + (cLog * tileW) * (unitW + gap);
+                        float y = matY + (rLog * tileH) * (unitH + gap);
+                        float w = tileW * unitW + (tileW - 1) * gap;
+                        float h = tileH * unitH + (tileH - 1) * gap;
+                        Rectangle rCol = { x, y, w, h };
+
+                        int pisosOcup = 0;
+                        bool tienePedido = false;
+                        for (int p = 0; p < NUM_PISOS; p++) {
+                            int itemIdx = p * numColsLogicas + colIdx;
+                            if (itemIdx < ocup) {
+                                pisosOcup++;
+                                if (itemIdx < static_cast<int>(vRk.size()) && vRk[itemIdx].solicitadoPorMensajero) {
+                                    tienePedido = true;
+                                }
+                            }
                         }
+
+                        DrawRectangleRec(rCol, headerBg);
+                        if (pisosOcup > 0) {
+                            float frac = static_cast<float>(pisosOcup) / static_cast<float>(NUM_PISOS);
+                            Color fillCol = (frac <= 0.5f)
+                                ? lerpColor(cCat, GetColor(0xFF7043FF), frac * 1.4f)
+                                : lerpColor(GetColor(0xFF7043FF), GetColor(0xE53935FF), (frac - 0.5f) * 2.0f);
+                            float fillH = std::max(3.0f, h * frac);
+                            DrawRectangleRec({ rCol.x, rCol.y + h - fillH, w, fillH }, fillCol);
+                        }
+
+                        if (tileW == 2) {
+                            float midX = x + unitW + gap * 0.5f;
+                            DrawLineEx({ midX, y + 1.0f }, { midX, y + h - 1.0f }, 1.0f, ColorAlpha(BLACK, 0.30f));
+                        }
+                        if (tileH == 2) {
+                            float midY = y + unitH + gap * 0.5f;
+                            DrawLineEx({ x + 1.0f, midY }, { x + w - 1.0f, midY }, 1.0f, ColorAlpha(BLACK, 0.30f));
+                        }
+                        DrawRectangleLinesEx(rCol, tienePedido ? 1.8f : 1.0f,
+                            tienePedido ? GOLD : (pisosOcup > 0 ? ColorAlpha(WHITE, 0.45f) : gridFreeBorder));
+                    }
+                } else {
+                    // Vista Piso 1..3 o Completa (180 / 75 / 45 cuadros exactos con 1 / 2 / 4 tiles)
+                    int itemsPorPiso = std::max(1, (cap + NUM_PISOS - 1) / NUM_PISOS);
+                    int idxInicio = (vistaAlmacen == 4) ? 0 : ((vistaAlmacen - 1) * itemsPorPiso);
+                    int totalMostrar = (vistaAlmacen == 4)
+                        ? std::max(1, cap)
+                        : std::max(1, std::min(itemsPorPiso, cap - idxInicio));
+
+                    int colsLogicas = (vistaAlmacen == 4)
+                        ? ((c == 1) ? 36 : ((c == 2) ? 25 : 15))
+                        : ((c == 1) ? 20 : ((c == 2) ? 13 : 15));
+                    int filasLogicas = std::max(1, (totalMostrar + colsLogicas - 1) / colsLogicas);
+                    int totalTileCols = colsLogicas * tileW;
+                    int totalTileRows = filasLogicas * tileH;
+
+                    float unitW = (matW - (totalTileCols - 1) * gap) / static_cast<float>(totalTileCols);
+                    float unitH = (matH - (totalTileRows - 1) * gap) / static_cast<float>(totalTileRows);
+
+                    for (int localIdx = 0; localIdx < totalMostrar; localIdx++) {
+                        int itemIdx = idxInicio + localIdx;
+                        int rLog = localIdx / colsLogicas;
+                        int cLog = localIdx % colsLogicas;
+                        float x = matX + (cLog * tileW) * (unitW + gap);
+                        float y = matY + (rLog * tileH) * (unitH + gap);
+                        float w = tileW * unitW + (tileW - 1) * gap;
+                        float h = tileH * unitH + (tileH - 1) * gap;
+                        Rectangle rCel = { x, y, w, h };
+
+                        bool cellOcc = (itemIdx < ocup);
+                        bool cellPed = cellOcc && (itemIdx < static_cast<int>(vRk.size()) && vRk[itemIdx].solicitadoPorMensajero);
+                        Color cellCol = cellOcc ? (cellPed ? GOLD : cCat) : headerBg;
+
+                        DrawRectangleRec(rCel, cellCol);
+                        if (tileW == 2) {
+                            float midX = x + unitW + gap * 0.5f;
+                            DrawLineEx({ midX, y + 1.0f }, { midX, y + h - 1.0f },
+                                       1.0f, cellOcc ? ColorAlpha(BLACK, 0.25f) : gridFreeBorder);
+                        }
+                        if (tileH == 2) {
+                            float midY = y + unitH + gap * 0.5f;
+                            DrawLineEx({ x + 1.0f, midY }, { x + w - 1.0f, midY },
+                                       1.0f, cellOcc ? ColorAlpha(BLACK, 0.25f) : gridFreeBorder);
+                        }
+                        DrawRectangleLinesEx(rCel, 1.0f, cellOcc ? ColorAlpha(WHITE, 0.35f) : gridFreeBorder);
                     }
                 }
 
@@ -1301,13 +1383,13 @@ int main() {
                 DrawCircleV(prevPt, std::max(3.0f, cellSize * 0.12f), rCol);
             }
 
-            // Robots AMR animados sobre el plano
+            // Robots AMR animados sobre el plano con tamano proporcional por especialidad:
+            // Delicado = 1 tile (1x1), Pesado = 2 tiles (2x1), Irregular = 4 tiles (2x2), Experto = 2 tiles (2x1)
             for (const auto& r : flotaMapa) {
                 Vector2 rPos = {
                     gridX + (r.posX + 0.5f) * cellSize,
                     gridY + (r.posY + 0.5f) * cellSize
                 };
-                float rRad = cellSize * 0.34f;
                 Color bodyCol = GetCatColor(r.categoriaAsignada);
                 Color ringCol = WHITE;
                 if (r.bloqueadoSinRuta || wes.estaEnParadaEmergencia()) {
@@ -1316,17 +1398,45 @@ int main() {
                     ringCol = GOLD;
                 }
 
-                DrawCircleV(rPos, rRad, bodyCol);
-                if (r.bloqueadoSinRuta || wes.estaEnParadaEmergencia()) {
-                    DrawCircleLinesEx(rPos, rRad, 2.5f * scale, redCol);
-                } else {
-                    DrawCircleLinesEx(rPos, rRad, 1.8f * scale, ringCol);
+                bool esVertical = false;
+                if (r.indicePasoRuta + 1 < r.rutaNodos.size()) {
+                    int nA = r.rutaNodos[r.indicePasoRuta];
+                    int nB = r.rutaNodos[r.indicePasoRuta + 1];
+                    int dF = std::abs(GrafoAlmacen::filaDeNodo(nB) - GrafoAlmacen::filaDeNodo(nA));
+                    int dC = std::abs(GrafoAlmacen::colDeNodo(nB) - GrafoAlmacen::colDeNodo(nA));
+                    if (dF > dC) esVertical = true;
                 }
+
+                float rW = cellSize * 0.74f;
+                float rH = cellSize * 0.74f;
+                int segW = 1;
+                int segH = 1;
+                if (r.categoriaAsignada == "Pesado" || r.categoriaAsignada == "Experto") {
+                    segW = esVertical ? 1 : 2;
+                    segH = esVertical ? 2 : 1;
+                    rW = esVertical ? cellSize * 0.74f : cellSize * 1.76f;
+                    rH = esVertical ? cellSize * 1.76f : cellSize * 0.74f;
+                } else if (r.categoriaAsignada == "Irregular") {
+                    segW = 2;
+                    segH = 2;
+                    rW = cellSize * 1.76f;
+                    rH = cellSize * 1.76f;
+                }
+
+                Rectangle rBot = { rPos.x - rW * 0.5f, rPos.y - rH * 0.5f, rW, rH };
+                DrawRectangleRounded(rBot, 0.18f, 6, bodyCol);
+                if (segW == 2) {
+                    DrawLineEx({ rPos.x, rBot.y + 3.0f }, { rPos.x, rBot.y + rH - 3.0f }, 1.4f * scale, ColorAlpha(BLACK, 0.35f));
+                }
+                if (segH == 2) {
+                    DrawLineEx({ rBot.x + 3.0f, rPos.y }, { rBot.x + rW - 3.0f, rPos.y }, 1.4f * scale, ColorAlpha(BLACK, 0.35f));
+                }
+                DrawRectangleRoundedLinesEx(rBot, 0.18f, 6, (r.bloqueadoSinRuta || wes.estaEnParadaEmergencia()) ? 2.5f * scale : 1.8f * scale, ringCol);
 
                 // Indicador de carga cuando transporta un repuesto
                 if (r.cargaPedido.has_value()) {
-                    float pkgSz = std::max(6.0f, rRad * 0.62f);
-                    Rectangle rPkg = { rPos.x + rRad * 0.25f, rPos.y - rRad * 0.95f, pkgSz, pkgSz };
+                    float pkgSz = std::max(6.0f, cellSize * 0.24f);
+                    Rectangle rPkg = { rBot.x + rW - pkgSz * 0.85f, rBot.y - pkgSz * 0.25f, pkgSz, pkgSz };
                     DrawRectangleRec(rPkg, GOLD);
                     DrawRectangleLinesEx(rPkg, 1.0f, BLACK);
                 }
@@ -1335,13 +1445,13 @@ int main() {
                 float lblSize = std::max(9.5f * scale, std::min(12.0f * scale, cellSize * 0.28f));
                 Vector2 szNom = MeasureTextEx(fontBold, r.nombre.c_str(), lblSize, 1.0f);
                 DrawTextClean(fontBold, r.nombre.c_str(),
-                    { rPos.x - szNom.x * 0.5f, rPos.y - rRad - lblSize - 1.0f }, lblSize, textMain);
+                    { rPos.x - szNom.x * 0.5f, rBot.y - lblSize - 1.0f }, lblSize, textMain);
 
                 // Mini barra de bateria
-                float batW = cellSize * 0.68f;
+                float batW = std::max(rW, cellSize * 0.68f);
                 float batH = std::max(3.5f, 4.0f * scale);
                 float batX = rPos.x - batW * 0.5f;
-                float batY = rPos.y + rRad + 2.0f;
+                float batY = rBot.y + rH + 2.0f;
                 float batRatio = std::clamp(static_cast<float>(r.bateria / 100.0), 0.0f, 1.0f);
                 Color batCol = (r.bateria <= r.umbralBateriaCarga) ? redCol : ((r.bateria < 45.0) ? amberCol : greenCol);
                 DrawRectangleRec({ batX, batY, batW, batH }, headerBg);
