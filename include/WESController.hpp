@@ -7,6 +7,7 @@
 #include "WarehouseManager.hpp"
 #include "RobotAMR.hpp"
 #include "ColaFIFO.hpp"
+#include "GrafoAlmacen.hpp"
 
 namespace spdlog { class logger; }
 
@@ -77,6 +78,11 @@ private:
 
     std::shared_ptr<spdlog::logger> logger;
 
+    GrafoAlmacen mapaGrafo;
+    ResultadoConectividad cacheConectividad;
+    ResultadoKruskal cacheRedMinima;
+    bool paradaEmergencia = false;
+
     void inicializarLogger();
     void inicializarLineasSalida();
     void inicializarFlotaBase();
@@ -84,6 +90,10 @@ private:
     void reconstruirMonticuloSalida();
     bool asignarSiguienteDeMonticulo();
     void verificarAlertasBateria();
+    std::vector<int> obtenerNodosOcupadosPorOtros(int idRobotExcluir) const;
+    bool iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado = true);
+    bool avanzarRobotEnRuta(RobotAMR& r, float pasoSegmento);
+    void recalcularRutasActivasPorBloqueo();
     std::string avanzarUnTickLogico(bool pasoForzado = false);
     void actualizarMetricas();
 
@@ -97,6 +107,15 @@ public:
     void setPausado(bool p);
     bool estaPausado() const { return pausado; }
     void alternarPausa() { setPausado(!pausado); }
+
+    void setParadaEmergencia(bool activar);
+    bool estaEnParadaEmergencia() const { return paradaEmergencia; }
+
+    bool alternarBloqueoCelda(int fila, int col);
+    void limpiarBloqueosMapa();
+    const GrafoAlmacen& getGrafoAlmacen() const { return mapaGrafo; }
+    const ResultadoConectividad& getConectividadMapa() const { return cacheConectividad; }
+    const ResultadoKruskal& getRedMinimaMapa() const { return cacheRedMinima; }
 
     void setModoAutomatico(bool autoOn);
     bool esModoAutomatico() const { return modoAutomatico; }

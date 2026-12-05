@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <optional>
+#include <vector>
 #include "Pedido.hpp"
 
 /**
@@ -12,6 +13,7 @@ enum class EstadoAMR {
     IDLE,
     RECOGIENDO_RACK,
     LLEVANDO_A_SALIDA,
+    YENDO_A_RECARGA,
     RECARGANDO
 };
 
@@ -39,9 +41,22 @@ struct RobotAMR {
     int idLineaDestino = 1;    // 1..3
     double progresoTarea = 0.0; // 0.0 -> 1.0
 
+    // Pose 2D continua y estado de navegacion en GrafoAlmacen
+    float posX = 2.0f;                  // Celda X continua (columna)
+    float posY = 5.0f;                  // Celda Y continua (fila)
+    int nodoActual = 102;               // Nodo actual en GrafoAlmacen (fila * 20 + col)
+    std::vector<int> rutaNodos;         // Secuencia de nodos de la ruta activa
+    size_t indicePasoRuta = 0;          // Indice actual dentro de rutaNodos
+    float progresoSegmento = 0.0f;      // Progreso [0..1] entre rutaNodos[i] y rutaNodos[i+1]
+    bool bloqueadoSinRuta = false;      // True si un bloqueo dejo al robot sin ruta valida
+    int estacionCargaObjetivo = -1;     // Indice (0..1) de estacion de recarga asignada
+
     int paquetesEntregados = 0;
     int recargasRealizadas = 0;
     double tiempoActivoTotal = 0.0;
+
+    float getPosXMetros() const { return posX * 1.5f; }
+    float getPosYMetros() const { return posY * 1.5f; }
 
     bool puedeAtender(const std::string& categoriaPedido) const {
         if (perfil == PerfilAMR::EXPERTO || categoriaAsignada == "Experto") {
@@ -55,6 +70,7 @@ struct RobotAMR {
             case EstadoAMR::IDLE: return "DISPONIBLE";
             case EstadoAMR::RECOGIENDO_RACK: return "RECOGIENDO";
             case EstadoAMR::LLEVANDO_A_SALIDA: return "A SALIDA";
+            case EstadoAMR::YENDO_A_RECARGA: return "A RECARGA";
             case EstadoAMR::RECARGANDO: return "RECARGANDO";
         }
         return "DISPONIBLE";

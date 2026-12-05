@@ -23,6 +23,8 @@ WESController::WESController(WarehouseManager& warehouseMgr)
     : manager(warehouseMgr) {
     inicializarLogger();
     inicializarLineasSalida();
+    cacheConectividad = mapaGrafo.evaluarConectividad();
+    cacheRedMinima = mapaGrafo.calcularRedMinimaKruskal();
     inicializarFlotaBase();
     reconstruirMonticuloSalida();
     registrarEvento("INFO", "Sistema de repuestos iniciado correctamente.");
@@ -111,6 +113,49 @@ void WESController::agregarRobotDinamico(const std::string& categoriaOpcional) {
     bot.bateria = 100.0;
     bot.estado = EstadoAMR::IDLE;
 
+    static constexpr int spawnBase[4][2] = {
+        {4, 3}, {5, 3}, {6, 3}, {7, 3}
+    };
+    static constexpr int spawnExtra[5][2] = {
+        {1, 3}, {2, 3}, {3, 3}, {8, 3}, {9, 3}
+    };
+    int spawnFila = 4;
+    int spawnCol = 3;
+    if (contadorRobots <= 4) {
+        spawnFila = spawnBase[contadorRobots - 1][0];
+        spawnCol = spawnBase[contadorRobots - 1][1];
+    } else {
+        const int idxExtra = (contadorRobots - 5) % 5;
+        spawnFila = spawnExtra[idxExtra][0];
+        spawnCol = spawnExtra[idxExtra][1];
+    }
+    if (!mapaGrafo.esTransitable(spawnFila, spawnCol)) {
+        bool hallado = false;
+        for (int k = 0; k < 4 && !hallado; ++k) {
+            if (mapaGrafo.esTransitable(spawnBase[k][0], spawnBase[k][1])) {
+                spawnFila = spawnBase[k][0];
+                spawnCol = spawnBase[k][1];
+                hallado = true;
+            }
+        }
+        for (int k = 0; k < 5 && !hallado; ++k) {
+            if (mapaGrafo.esTransitable(spawnExtra[k][0], spawnExtra[k][1])) {
+                spawnFila = spawnExtra[k][0];
+                spawnCol = spawnExtra[k][1];
+                hallado = true;
+            }
+        }
+    }
+
+    bot.posX = static_cast<float>(spawnCol);
+    bot.posY = static_cast<float>(spawnFila);
+    bot.nodoActual = GrafoAlmacen::nodoId(spawnFila, spawnCol);
+    bot.rutaNodos.clear();
+    bot.indicePasoRuta = 0;
+    bot.progresoSegmento = 0.0f;
+    bot.bloqueadoSinRuta = false;
+    bot.estacionCargaObjetivo = -1;
+
     flotaAMR.push_back(bot);
     registrarEvento("OK", bot.nombre + " (" + cat + ", alerta bateria " +
         std::to_string(static_cast<int>(bot.umbralBateriaCarga)) + "%) agregado.");
@@ -119,6 +164,70 @@ void WESController::agregarRobotDinamico(const std::string& categoriaOpcional) {
 void WESController::setPausado(bool p) {
     pausado = p;
     registrarEvento("WARN", pausado ? "Operacion PAUSADA." : "Operacion REANUDADA.");
+}
+
+void WESController::setParadaEmergencia(bool activar) {
+    if (paradaEmergencia == activar) {
+        return;
+    }
+    paradaEmergencia = activar;
+    if (paradaEmergencia) {
+        registrarEvento("ALERT", "PARADA DE EMERGENCIA (E-STOP) activada: flota AMR detenida.");
+    } else {
+        registrarEvento("OK", "Operacion reanudada tras Parada de Emergencia.");
+    }
+}
+
+bool WESController::alternarBloqueoCelda(int fila, int col) {
+    if (!mapaGrafo.esPasilloBloqueable(fila, col)) {
+        return false;
+    }
+
+    const int nodoObjetivo = GrafoAlmacen::nodoId(fila, col);
+    const bool estaTransitableAhora = mapaGrafo.esTransitable(fila, col);
+    if (estaTransitableAhora) {
+        for (const auto& bot : flotaAMR) {
+            const bool enCelda = (bot.nodoActual == nodoObjetivo);
+            const bool interpolandoHaciaCelda =
+                (bot.progresoSegmento > 0.0f) &&
+                (bot.indicePasoRuta + 1 < bot.rutaNodos.size()) &&
+                (bot.rutaNodos[bot.indicePasoRuta + 1] == nodoObjetivo);
+            if (enCelda || interpolandoHaciaCelda) {
+                registrarEvento("WARN", "No se puede bloquear (" + std::to_string(fila) + "," +
+                    std::to_string(col) + "): celda ocupada por " + bot.nombre + ".");
+                return false;
+            }
+        }
+    }
+
+    if (!mapaGrafo.alternarBloqueoPasillo(fila, col)) {
+        return false;
+    }
+
+    cacheConectividad = mapaGrafo.evaluarConectividad();
+    cacheRedMinima = mapaGrafo.calcularRedMinimaKruskal();
+
+    const bool bloqueadoAhora = (mapaGrafo.getCelda(fila, col) == TipoCeldaMapa::BLOQUEO_MANTENIMIENTO);
+    registrarEvento(bloqueadoAhora ? "WARN" : "OK",
+        std::string(bloqueadoAhora ? "Pasillo bloqueado en (" : "Pasillo habilitado en (") +
+        std::to_string(fila) + "," + std::to_string(col) + ").");
+
+    if (!cacheConectividad.todoConectado) {
+        for (const auto& alerta : cacheConectividad.alertas) {
+            registrarEvento("ALERT", alerta);
+        }
+    }
+
+    recalcularRutasActivasPorBloqueo();
+    return true;
+}
+
+void WESController::limpiarBloqueosMapa() {
+    mapaGrafo.limpiarBloqueos();
+    cacheConectividad = mapaGrafo.evaluarConectividad();
+    cacheRedMinima = mapaGrafo.calcularRedMinimaKruskal();
+    recalcularRutasActivasPorBloqueo();
+    registrarEvento("OK", "Bloqueos de pasillo limpiados y conectividad restablecida.");
 }
 
 void WESController::setModoAutomatico(bool autoOn) {
@@ -244,14 +353,25 @@ int WESController::despacharLineaAMensajero(int idLinea) {
 void WESController::recargarTodosRobots() {
     int rec = 0;
     for (auto& r : flotaAMR) {
+        bool tocado = false;
         if (r.bateria < 100.0) {
             r.bateria = 100.0;
             r.alertaBateriaBaja = false;
             r.recargasRealizadas++;
-            if (r.estado == EstadoAMR::RECARGANDO) {
-                r.estado = EstadoAMR::IDLE;
-                r.progresoTarea = 0.0;
-            }
+            tocado = true;
+        }
+        if (r.estado == EstadoAMR::RECARGANDO || r.estado == EstadoAMR::YENDO_A_RECARGA) {
+            r.estado = EstadoAMR::IDLE;
+            r.progresoTarea = 0.0;
+            r.rutaNodos.clear();
+            r.indicePasoRuta = 0;
+            r.progresoSegmento = 0.0f;
+            r.estacionCargaObjetivo = -1;
+            r.bloqueadoSinRuta = false;
+            r.alertaBateriaBaja = false;
+            tocado = true;
+        }
+        if (tocado) {
             rec++;
         }
     }
@@ -260,13 +380,20 @@ void WESController::recargarTodosRobots() {
 }
 
 void WESController::reiniciarEstadoWES() {
+    paradaEmergencia = false;
+    mapaGrafo.limpiarBloqueos();
+    cacheConectividad = mapaGrafo.evaluarConectividad();
+    cacheRedMinima = mapaGrafo.calcularRedMinimaKruskal();
     pedidosEnCursoAMR.clear();
     while (!monticuloSalida.empty()) monticuloSalida.pop();
     inicializarLineasSalida();
     metricas = MetricasWES{};
     sumaTiemposEspera = 0.0;
     tickActual = 0;
+    acumuladorTick = 0.0;
+    ultimoExportJson = 0.0;
     inicializarFlotaBase();
+    reconstruirMonticuloSalida();
     registrarEvento("WARN", "Almacen reiniciado.");
 }
 
@@ -307,6 +434,210 @@ std::vector<TareaSalida> WESController::obtenerVistaMonticuloSalida() const {
     return lista;
 }
 
+std::vector<int> WESController::obtenerNodosOcupadosPorOtros(int idRobotExcluir) const {
+    std::vector<int> ocupados;
+    ocupados.reserve(flotaAMR.size() * 2);
+    for (const auto& otro : flotaAMR) {
+        if (otro.id == idRobotExcluir) {
+            continue;
+        }
+        ocupados.push_back(otro.nodoActual);
+        if (otro.progresoSegmento > 0.0f && otro.indicePasoRuta + 1 < otro.rutaNodos.size()) {
+            ocupados.push_back(otro.rutaNodos[otro.indicePasoRuta + 1]);
+        }
+    }
+    return ocupados;
+}
+
+bool WESController::iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado) {
+    const std::vector<int> estaciones = mapaGrafo.getNodosEstacionesCarga();
+    if (estaciones.empty()) {
+        return false;
+    }
+
+    std::vector<bool> estacionOcupada(estaciones.size(), false);
+    for (const auto& otro : flotaAMR) {
+        if (otro.id == r.id) {
+            continue;
+        }
+        for (size_t s = 0; s < estaciones.size(); ++s) {
+            const bool enEstacion = (otro.nodoActual == estaciones[s]);
+            const bool asignadaOtro =
+                (otro.estado == EstadoAMR::YENDO_A_RECARGA || otro.estado == EstadoAMR::RECARGANDO) &&
+                (otro.estacionCargaObjetivo == static_cast<int>(s));
+            if (enEstacion || asignadaOtro) {
+                estacionOcupada[s] = true;
+            }
+        }
+    }
+
+    const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id);
+
+    int mejorLibreIdx = -1;
+    float mejorLibreMetros = 1e9f;
+    std::vector<int> mejorLibreRuta;
+
+    int mejorFallbackIdx = -1;
+    float mejorFallbackMetros = 1e9f;
+    std::vector<int> mejorFallbackRuta;
+
+    for (size_t s = 0; s < estaciones.size(); ++s) {
+        std::vector<int> ruta = mapaGrafo.calcularRutaOptima(
+            r.nodoActual, estaciones[s], nodosOcupados, true);
+        if (ruta.empty()) {
+            continue;
+        }
+        const float dist = mapaGrafo.calcularLongitudRutaMetros(ruta);
+        if (!estacionOcupada[s]) {
+            if (mejorLibreIdx == -1 || dist < mejorLibreMetros) {
+                mejorLibreIdx = static_cast<int>(s);
+                mejorLibreMetros = dist;
+                mejorLibreRuta = std::move(ruta);
+            }
+        } else {
+            if (mejorFallbackIdx == -1 || dist < mejorFallbackMetros) {
+                mejorFallbackIdx = static_cast<int>(s);
+                mejorFallbackMetros = dist;
+                mejorFallbackRuta = std::move(ruta);
+            }
+        }
+    }
+
+    int elegidoIdx = mejorLibreIdx;
+    std::vector<int> rutaElegida = std::move(mejorLibreRuta);
+    if (elegidoIdx == -1) {
+        elegidoIdx = mejorFallbackIdx;
+        rutaElegida = std::move(mejorFallbackRuta);
+    }
+
+    r.estado = EstadoAMR::YENDO_A_RECARGA;
+    r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
+    r.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(r.nodoActual));
+    r.indicePasoRuta = 0;
+    r.progresoSegmento = 0.0f;
+    r.progresoTarea = 0.0;
+
+    if (elegidoIdx == -1 || rutaElegida.empty()) {
+        r.rutaNodos.clear();
+        r.estacionCargaObjetivo = 0;
+        r.bloqueadoSinRuta = true;
+        if (emitirAlertaSiBloqueado) {
+            registrarEvento("ALERT", r.nombre + " sin ruta disponible hacia estacion de recarga.");
+        }
+        return false;
+    }
+
+    r.estacionCargaObjetivo = elegidoIdx;
+    r.rutaNodos = std::move(rutaElegida);
+    r.bloqueadoSinRuta = false;
+    return true;
+}
+
+bool WESController::avanzarRobotEnRuta(RobotAMR& r, float pasoSegmento) {
+    if (r.rutaNodos.size() <= 1 || r.indicePasoRuta + 1 >= r.rutaNodos.size()) {
+        if (!r.rutaNodos.empty()) {
+            r.nodoActual = r.rutaNodos.back();
+        }
+        r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
+        r.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(r.nodoActual));
+        r.progresoSegmento = 0.0f;
+        r.progresoTarea = 1.0;
+        return true;
+    }
+
+    r.progresoSegmento += pasoSegmento;
+    while (r.progresoSegmento >= 1.0f && r.indicePasoRuta + 1 < r.rutaNodos.size()) {
+        r.progresoSegmento -= 1.0f;
+        r.indicePasoRuta++;
+        r.nodoActual = r.rutaNodos[r.indicePasoRuta];
+    }
+
+    if (r.indicePasoRuta + 1 >= r.rutaNodos.size()) {
+        r.nodoActual = r.rutaNodos.back();
+        r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
+        r.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(r.nodoActual));
+        r.progresoSegmento = 0.0f;
+        r.progresoTarea = 1.0;
+        return true;
+    }
+
+    const int nodoA = r.rutaNodos[r.indicePasoRuta];
+    const int nodoB = r.rutaNodos[r.indicePasoRuta + 1];
+    const float ax = static_cast<float>(GrafoAlmacen::colDeNodo(nodoA));
+    const float ay = static_cast<float>(GrafoAlmacen::filaDeNodo(nodoA));
+    const float bx = static_cast<float>(GrafoAlmacen::colDeNodo(nodoB));
+    const float by = static_cast<float>(GrafoAlmacen::filaDeNodo(nodoB));
+
+    r.posX = ax + (bx - ax) * r.progresoSegmento;
+    r.posY = ay + (by - ay) * r.progresoSegmento;
+
+    const size_t totalSegmentos = r.rutaNodos.size() - 1;
+    const double avance = (static_cast<double>(r.indicePasoRuta) + static_cast<double>(r.progresoSegmento)) /
+                          static_cast<double>(totalSegmentos);
+    r.progresoTarea = std::clamp(avance, 0.0, 0.999);
+    return false;
+}
+
+void WESController::recalcularRutasActivasPorBloqueo() {
+    const std::vector<int> estaciones = mapaGrafo.getNodosEstacionesCarga();
+
+    for (auto& r : flotaAMR) {
+        if (r.estado != EstadoAMR::RECOGIENDO_RACK &&
+            r.estado != EstadoAMR::LLEVANDO_A_SALIDA &&
+            r.estado != EstadoAMR::YENDO_A_RECARGA) {
+            continue;
+        }
+
+        const bool estabaBloqueado = r.bloqueadoSinRuta;
+
+        if (r.estado == EstadoAMR::YENDO_A_RECARGA) {
+            int nodoObjetivo = -1;
+            if (r.estacionCargaObjetivo >= 0 &&
+                r.estacionCargaObjetivo < static_cast<int>(estaciones.size())) {
+                nodoObjetivo = estaciones[static_cast<size_t>(r.estacionCargaObjetivo)];
+            }
+            if (nodoObjetivo != -1) {
+                std::vector<int> nuevaRuta = mapaGrafo.calcularRutaOptima(
+                    r.nodoActual, nodoObjetivo, obtenerNodosOcupadosPorOtros(r.id), true);
+                if (!nuevaRuta.empty()) {
+                    r.rutaNodos = std::move(nuevaRuta);
+                    r.indicePasoRuta = 0;
+                    r.progresoSegmento = 0.0f;
+                    r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
+                    r.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(r.nodoActual));
+                    r.bloqueadoSinRuta = false;
+                    continue;
+                }
+            }
+            iniciarRutaRecarga(r, !estabaBloqueado);
+            continue;
+        }
+
+        const int nodoDestino = (r.estado == EstadoAMR::RECOGIENDO_RACK)
+            ? mapaGrafo.getNodoAccesoCarril(r.carrilObjetivo)
+            : mapaGrafo.getNodoAccesoMuelle(r.idLineaDestino);
+
+        std::vector<int> nuevaRuta = mapaGrafo.calcularRutaOptima(
+            r.nodoActual, nodoDestino, obtenerNodosOcupadosPorOtros(r.id), true);
+
+        r.indicePasoRuta = 0;
+        r.progresoSegmento = 0.0f;
+        r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
+        r.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(r.nodoActual));
+
+        if (!nuevaRuta.empty()) {
+            r.rutaNodos = std::move(nuevaRuta);
+            r.bloqueadoSinRuta = false;
+        } else {
+            r.rutaNodos.clear();
+            r.bloqueadoSinRuta = true;
+            if (!estabaBloqueado) {
+                registrarEvento("ALERT", r.nombre + " sin ruta disponible por bloqueo de pasillo.");
+            }
+        }
+    }
+}
+
 bool WESController::asignarSiguienteDeMonticulo() {
     std::vector<TareaSalida> pospuestas;
     bool asignado = false;
@@ -317,19 +648,28 @@ bool WESController::asignarSiguienteDeMonticulo() {
 
         if (pedidosEnCursoAMR.count(tarea.pedido.id) > 0) continue;
 
+        const int nodoDestinoRack = mapaGrafo.getNodoAccesoCarril(tarea.idCarrilRack);
         int mejorIdx = -1;
+        std::vector<int> mejorRuta;
+
         for (size_t i = 0; i < flotaAMR.size(); i++) {
             const RobotAMR& r = flotaAMR[i];
             if (r.estado == EstadoAMR::IDLE && !r.alertaBateriaBaja && r.puedeAtender(tarea.pedido.categoria)) {
+                std::vector<int> rutaCand = mapaGrafo.calcularRutaOptima(
+                    r.nodoActual, nodoDestinoRack, obtenerNodosOcupadosPorOtros(r.id), true);
+                if (rutaCand.empty()) {
+                    continue;
+                }
                 if (mejorIdx == -1 || r.categoriaAsignada == tarea.pedido.categoria) {
                     mejorIdx = static_cast<int>(i);
+                    mejorRuta = std::move(rutaCand);
                     if (r.categoriaAsignada == tarea.pedido.categoria) break;
                 }
             }
         }
 
         if (mejorIdx != -1) {
-            RobotAMR& bot = flotaAMR[mejorIdx];
+            RobotAMR& bot = flotaAMR[static_cast<size_t>(mejorIdx)];
             pedidosEnCursoAMR.insert(tarea.pedido.id);
             bot.idTareaActiva = tarea.idTarea;
             bot.carrilObjetivo = tarea.idCarrilRack;
@@ -337,6 +677,13 @@ bool WESController::asignarSiguienteDeMonticulo() {
             bot.idLineaDestino = tarea.idLineaDestino;
             bot.estado = EstadoAMR::RECOGIENDO_RACK;
             bot.progresoTarea = 0.0;
+            bot.rutaNodos = std::move(mejorRuta);
+            bot.indicePasoRuta = 0;
+            bot.progresoSegmento = 0.0f;
+            bot.posX = static_cast<float>(GrafoAlmacen::colDeNodo(bot.nodoActual));
+            bot.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(bot.nodoActual));
+            bot.bloqueadoSinRuta = false;
+            bot.estacionCargaObjetivo = -1;
             asignado = true;
 
             registrarEvento("INFO", bot.nombre + " recoge #" + std::to_string(tarea.pedido.id) +
@@ -362,9 +709,9 @@ void WESController::verificarAlertasBateria() {
         }
 
         if (r.estado == EstadoAMR::IDLE && r.alertaBateriaBaja) {
-            r.estado = EstadoAMR::RECARGANDO;
-            r.progresoTarea = 0.0;
-            registrarEvento("WARN", r.nombre + " entro en estacion de recarga.");
+            if (iniciarRutaRecarga(r)) {
+                registrarEvento("WARN", r.nombre + " se dirige a estacion de recarga.");
+            }
         }
     }
 }
@@ -407,54 +754,81 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
     for (auto& r : flotaAMR) {
         if (r.estado != EstadoAMR::IDLE && r.estado != EstadoAMR::RECARGANDO) {
             r.tiempoActivoTotal += intervaloTickSeg;
-            movidosAMR++;
+            if (!r.bloqueadoSinRuta) {
+                movidosAMR++;
+            }
         }
 
         if (r.estado == EstadoAMR::RECOGIENDO_RACK) {
-            r.progresoTarea += (r.perfil == PerfilAMR::EXPERTO) ? 0.45 : 0.34;
-            r.bateria = std::max(0.0, r.bateria - ((r.perfil == PerfilAMR::EXPERTO) ? 1.8 : 2.8));
+            if (r.bloqueadoSinRuta) {
+                continue;
+            }
+            r.bateria = std::max(0.0, r.bateria - ((r.perfil == PerfilAMR::EXPERTO) ? 0.25 : 0.45));
+            const float pasoSeg = (r.perfil == PerfilAMR::EXPERTO) ? 0.85f : 0.65f;
 
-            if (r.progresoTarea >= 1.0) {
+            if (avanzarRobotEnRuta(r, pasoSeg)) {
                 Pedido extraido;
                 if (manager.extraerPedidoDeCarrilParaWES(r.carrilObjetivo, r.idPedidoObjetivo, extraido)) {
                     r.cargaPedido = extraido;
                     r.estado = EstadoAMR::LLEVANDO_A_SALIDA;
                     r.progresoTarea = 0.0;
+                    r.indicePasoRuta = 0;
+                    r.progresoSegmento = 0.0f;
+
+                    const int nodoMuelle = mapaGrafo.getNodoAccesoMuelle(r.idLineaDestino);
+                    std::vector<int> rutaMuelle = mapaGrafo.calcularRutaOptima(
+                        r.nodoActual, nodoMuelle, obtenerNodosOcupadosPorOtros(r.id), true);
+                    if (rutaMuelle.empty()) {
+                        r.rutaNodos.clear();
+                        r.bloqueadoSinRuta = true;
+                        registrarEvento("ALERT", r.nombre + " sin ruta hacia muelle de salida por bloqueo de pasillo.");
+                    } else {
+                        r.rutaNodos = std::move(rutaMuelle);
+                        r.bloqueadoSinRuta = false;
+                    }
                 } else {
                     pedidosEnCursoAMR.erase(r.idPedidoObjetivo);
                     r.idPedidoObjetivo = -1;
+                    r.idTareaActiva = -1;
                     r.estado = EstadoAMR::IDLE;
                     r.progresoTarea = 0.0;
+                    r.rutaNodos.clear();
+                    r.indicePasoRuta = 0;
+                    r.progresoSegmento = 0.0f;
+                    r.bloqueadoSinRuta = false;
                 }
             }
         }
         else if (r.estado == EstadoAMR::LLEVANDO_A_SALIDA) {
-            r.progresoTarea += (r.perfil == PerfilAMR::EXPERTO) ? 0.42 : 0.32;
-            r.bateria = std::max(0.0, r.bateria - ((r.perfil == PerfilAMR::EXPERTO) ? 2.0 : 3.2));
+            if (r.bloqueadoSinRuta) {
+                continue;
+            }
+            r.bateria = std::max(0.0, r.bateria - ((r.perfil == PerfilAMR::EXPERTO) ? 0.35 : 0.55));
+            const float pasoSeg = (r.perfil == PerfilAMR::EXPERTO) ? 0.85f : 0.65f;
 
-            if (r.progresoTarea >= 1.0) {
+            if (avanzarRobotEnRuta(r, pasoSeg)) {
                 if (r.cargaPedido.has_value()) {
                     Pedido ped = r.cargaPedido.value();
                     pedidosEnCursoAMR.erase(ped.id);
 
                     int idxLinea = std::clamp(r.idLineaDestino - 1, 0, 2);
-                    lineasSalida[idxLinea].colaEntrega.enqueue(ped);
+                    lineasSalida[static_cast<size_t>(idxLinea)].colaEntrega.enqueue(ped);
                     entregados++;
 
                     double espera = std::max(0.0, metricas.tiempoSimuladoSeg - ped.tiempoIngresoRack);
                     sumaTiemposEspera += espera;
 
                     manager.registrarEntregaWES(ped.id, r.nombre, false,
-                        "Listo en " + lineasSalida[idxLinea].nombre + " (" + ped.sectorDestino + ")");
+                        "Listo en " + lineasSalida[static_cast<size_t>(idxLinea)].nombre + " (" + ped.sectorDestino + ")");
 
                     r.paquetesEntregados++;
                     metricas.pedidosCompletados++;
                     r.cargaPedido.reset();
 
                     registrarEvento("OK", r.nombre + " dejo #" + std::to_string(ped.id) +
-                        " en " + lineasSalida[idxLinea].nombre);
+                        " en " + lineasSalida[static_cast<size_t>(idxLinea)].nombre);
 
-                    if (modoAutomatico && lineasSalida[idxLinea].colaEntrega.size() >= 5) {
+                    if (modoAutomatico && lineasSalida[static_cast<size_t>(idxLinea)].colaEntrega.size() >= 5) {
                         despacharLineaAMensajero(idxLinea + 1);
                     }
                 }
@@ -462,17 +836,37 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
                 r.idPedidoObjetivo = -1;
                 r.idTareaActiva = -1;
                 r.progresoTarea = 0.0;
-                r.estado = EstadoAMR::IDLE;
+                r.rutaNodos.clear();
+                r.indicePasoRuta = 0;
+                r.progresoSegmento = 0.0f;
+                r.bloqueadoSinRuta = false;
 
                 if (r.bateria <= r.umbralBateriaCarga) {
                     if (!r.alertaBateriaBaja) {
                         r.alertaBateriaBaja = true;
                         metricas.alertasBateriaEmitidas++;
                     }
-                    r.estado = EstadoAMR::RECARGANDO;
                     registrarEvento("ALERT", r.nombre + " bajo a " + std::to_string(static_cast<int>(r.bateria)) +
-                        "% -> En recarga.");
+                        "% -> Yendo a recarga.");
+                    iniciarRutaRecarga(r);
+                } else {
+                    r.estado = EstadoAMR::IDLE;
                 }
+            }
+        }
+        else if (r.estado == EstadoAMR::YENDO_A_RECARGA) {
+            if (r.bloqueadoSinRuta) {
+                continue;
+            }
+            const float pasoSeg = (r.perfil == PerfilAMR::EXPERTO) ? 0.85f : 0.65f;
+            if (avanzarRobotEnRuta(r, pasoSeg)) {
+                r.estado = EstadoAMR::RECARGANDO;
+                r.rutaNodos.clear();
+                r.indicePasoRuta = 0;
+                r.progresoSegmento = 0.0f;
+                r.bloqueadoSinRuta = false;
+                r.progresoTarea = r.bateria / 100.0;
+                registrarEvento("WARN", r.nombre + " llego a estacion de recarga.");
             }
         }
         else if (r.estado == EstadoAMR::RECARGANDO) {
@@ -484,6 +878,7 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
                 r.recargasRealizadas++;
                 metricas.totalRecargas++;
                 r.progresoTarea = 0.0;
+                r.estacionCargaObjetivo = -1;
                 r.estado = EstadoAMR::IDLE;
                 registrarEvento("OK", r.nombre + " recargado al 100% y disponible.");
             }
@@ -521,7 +916,7 @@ void WESController::actualizarMetricas() {
 }
 
 void WESController::actualizar(float dtReal) {
-    if (pausado) return;
+    if (pausado || paradaEmergencia) return;
 
     float dtSim = dtReal * FACTOR_VELOCIDAD_BASE * velocidadSim;
     metricas.tiempoSimuladoSeg += dtSim;
@@ -540,6 +935,9 @@ void WESController::actualizar(float dtReal) {
 }
 
 std::string WESController::avanzarPasoManual() {
+    if (paradaEmergencia) {
+        return "[E-STOP ACTIVO] Flota detenida por parada de emergencia.";
+    }
     if (modoAutomatico && !pausado) {
         pausado = true;
     }

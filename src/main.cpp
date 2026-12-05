@@ -196,6 +196,7 @@ int main() {
     int lineaMiniMenu = 0; // 0 = cerrado, 1..3 = mini-menu abierto del repartidor
     int urgenciaRepartidor = 3;
     bool modoDebug = false; // Inicia en Modo Normal; Ctrl+D alterna Modo Debug
+    bool mostrarRedMinima = false;
     bool salir = false;
 
     // Estado de Entrada
@@ -899,7 +900,11 @@ int main() {
             for (size_t i = 0; i < flota.size() && static_cast<int>(i) < maxBots; i++) {
                 const auto& r = flota[i];
                 Rectangle rB = { rBotPanel.x + 16 * scale, listTopY + i * (botH + 6 * scale), botsW - 32 * scale, botH };
-                Color stC = r.alertaBateriaBaja ? redCol : (r.estado == EstadoAMR::RECARGANDO ? GOLD : GetCatColor(r.categoriaAsignada));
+                Color stC = (r.alertaBateriaBaja || r.bloqueadoSinRuta)
+                    ? redCol
+                    : ((r.estado == EstadoAMR::RECARGANDO || r.estado == EstadoAMR::YENDO_A_RECARGA)
+                        ? GOLD
+                        : GetCatColor(r.categoriaAsignada));
                 DrawRectangleRounded(rB, 0.1f, 4, cardBg);
                 DrawRectangleRoundedLines(rB, 0.1f, 4, stC);
 
@@ -1061,42 +1066,372 @@ int main() {
         }
 
         // =========================================================================
-        // SUBMENU 4: MAPA (EN DESARROLLO)
+        // SUBMENU 4: MAPA (PLANO OPERATIVO EN VIVO, BLOQUEOS, RED MINIMA Y E-STOP)
         // =========================================================================
         else if (menuActual == MENU_MAPA) {
-            Rectangle rMap = { pad, bodyY, bodyW, bodyH };
-            DrawRectangleRounded(rMap, 0.02f, 6, panelBg);
-            DrawRectangleRoundedLines(rMap, 0.02f, 6, amberCol);
+            float leftW = bodyW * 0.72f;
+            float rightW = bodyW - leftW - pad;
 
-            DrawTextClean(fontBold, "MAPA DEL ALMACEN AUTOMOTRIZ", { rMap.x + 40 * scale, rMap.y + 52 * scale }, fHero, textMain);
-            DrawTextClean(fontBold, "ESTADO: EN DESARROLLO", { rMap.x + 40 * scale, rMap.y + 88 * scale }, fTitle, amberCol);
-            DrawTextClean(fontReg,
-                "La vista grafica de pasillos y trayectorias esta en desarrollo.\n"
-                "Mientras tanto, use Entrada, Almacen y Salida para operar el inventario completo.",
-                { rMap.x + 40 * scale, rMap.y + 126 * scale }, fBody, textSub);
+            Rectangle rLeft = { pad, bodyY, leftW, bodyH };
+            Rectangle rRight = { pad + leftW + pad, bodyY, rightW, bodyH };
+            DrawRectangleRounded(rLeft, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rLeft, 0.02f, 6, wes.estaEnParadaEmergencia() ? redCol : borderCol);
+            DrawRectangleRounded(rRight, 0.02f, 6, panelBg);
+            DrawRectangleRoundedLines(rRight, 0.02f, 6, borderCol);
 
-            float kW = (bodyW - 110 * scale) / 4.0f;
-            float kY = rMap.y + 205 * scale;
-            const char* kTit[4] = { "EN CINTA ENTRADA", "EN ESTANTERIAS", "COMPLETADOS", "ROBOTS ACTIVOS" };
-            int kVal[4] = {
-                manager.getCantidadEnRecepcion(),
-                manager.getCantidadEnRack(),
-                wes.getMetricas().pedidosCompletados,
-                static_cast<int>(wes.getFlotaAMR().size())
-            };
-            Color kCol[4] = { amberCol, blueCol, greenCol, GetColor(0x00ACC1FF) };
+            const auto& grafo = wes.getGrafoAlmacen();
+            const auto& conn = wes.getConectividadMapa();
+            const auto& redMin = wes.getRedMinimaMapa();
+            const auto& flotaMapa = wes.getFlotaAMR();
+            Color emeraldCol = GetColor(0x10B981FF);
 
-            for (int i = 0; i < 4; i++) {
-                Rectangle rK = { rMap.x + 40 * scale + i * (kW + 10 * scale), kY, kW, 118 * scale };
-                DrawRectangleRounded(rK, 0.08f, 6, cardBg);
-                DrawRectangleRoundedLines(rK, 0.08f, 6, kCol[i]);
-                DrawTextClean(fontBold, kTit[i], { rK.x + 16 * scale, rK.y + 18 * scale }, fHelper, textSub);
-                DrawTextClean(fontBold, TextFormat("%d", kVal[i]), { rK.x + 16 * scale, rK.y + 52 * scale }, 34.0f * scale, kCol[i]);
+            // --- PANEL IZQUIERDO: PLANO 20x12 (30m x 18m) ---
+            DrawTextClean(fontBold, "PLANO OPERATIVO DEL ALMACEN (30m x 18m)",
+                { rLeft.x + 16 * scale, rLeft.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
+            DrawTextClean(fontReg, "Haga clic izquierdo en cualquier pasillo para bloquear o habilitar el paso.",
+                { rLeft.x + 16 * scale, rLeft.y + 36 * scale }, fHelper, textSub);
+
+            if (mostrarRedMinima) {
+                const char* lblRed = TextFormat("Red Minima: %.1f m", redMin.pesoTotalMetros);
+                Vector2 szRed = MeasureTextEx(fontBold, lblRed, fHelper, 1.0f);
+                Rectangle rBadgeRed = { rLeft.x + leftW - szRed.x - 36 * scale, rLeft.y + 12 * scale, szRed.x + 20 * scale, 26 * scale };
+                DrawRectangleRounded(rBadgeRed, 0.3f, 6, ColorAlpha(emeraldCol, 0.22f));
+                DrawRectangleRoundedLines(rBadgeRed, 0.3f, 6, emeraldCol);
+                DrawTextClean(fontBold, lblRed, { rBadgeRed.x + 10 * scale, rBadgeRed.y + 5 * scale }, fHelper, emeraldCol);
+            }
+            if (modoDebug) {
+                const char* lblDbgG = "Nodos y conexiones (Debug)";
+                Vector2 szDbgG = MeasureTextEx(fontBold, lblDbgG, 11.5f * scale, 1.0f);
+                DrawTextClean(fontBold, lblDbgG,
+                    { rLeft.x + leftW - szDbgG.x - 16 * scale, rLeft.y + 42 * scale }, 11.5f * scale, SKYBLUE);
             }
 
-            if (DrawBtn(fontBold, { rMap.x + 40 * scale, rMap.y + 360 * scale, 260 * scale, 46 * scale },
-                "Ir a Almacen y Robots ->", blueCol, WHITE, WHITE, fBody, mousePos) && !hayPopup) {
-                menuActual = MENU_ALMACEN;
+            float availW = leftW - 32.0f * scale;
+            float availH = bodyH - 86.0f * scale;
+            float cellSize = std::min(availW / static_cast<float>(GrafoAlmacen::COLUMNAS),
+                                      availH / static_cast<float>(GrafoAlmacen::FILAS));
+            float gridW = cellSize * static_cast<float>(GrafoAlmacen::COLUMNAS);
+            float gridH = cellSize * static_cast<float>(GrafoAlmacen::FILAS);
+            float gridX = rLeft.x + (leftW - gridW) * 0.5f;
+            float gridY = rLeft.y + 66.0f * scale + (availH - gridH) * 0.5f;
+            Rectangle rGridBounds = { gridX, gridY, gridW, gridH };
+
+            auto getCellCenter = [&](int nodo) -> Vector2 {
+                int fn = GrafoAlmacen::filaDeNodo(nodo);
+                int cn = GrafoAlmacen::colDeNodo(nodo);
+                return {
+                    gridX + (static_cast<float>(cn) + 0.5f) * cellSize,
+                    gridY + (static_cast<float>(fn) + 0.5f) * cellSize
+                };
+            };
+
+            // Dibujar las 240 celdas del plano
+            for (int f = 0; f < GrafoAlmacen::FILAS; f++) {
+                for (int c = 0; c < GrafoAlmacen::COLUMNAS; c++) {
+                    TipoCeldaMapa tipo = grafo.getCelda(f, c);
+                    Rectangle rCell = {
+                        gridX + static_cast<float>(c) * cellSize,
+                        gridY + static_cast<float>(f) * cellSize,
+                        cellSize,
+                        cellSize
+                    };
+
+                    Color colCel = GetColor(0x1B2230FF);
+                    switch (tipo) {
+                        case TipoCeldaMapa::PASILLO:              colCel = GetColor(0x1B2230FF); break;
+                        case TipoCeldaMapa::PASILLO_PRINCIPAL:    colCel = GetColor(0x253042FF); break;
+                        case TipoCeldaMapa::ENTRADA:              colCel = GetColor(0x1565C0FF); break;
+                        case TipoCeldaMapa::ESTANTERIA_DELICADO:  colCel = GetColor(0x00ACC1FF); break;
+                        case TipoCeldaMapa::ESTANTERIA_PESADO:    colCel = GetColor(0xFB8C00FF); break;
+                        case TipoCeldaMapa::ESTANTERIA_IRREGULAR: colCel = GetColor(0x9C27B0FF); break;
+                        case TipoCeldaMapa::CARGA_BATERIA:        colCel = GetColor(0xFDD835FF); break;
+                        case TipoCeldaMapa::MUELLE_NORTE:         colCel = GetColor(0x26A69AFF); break;
+                        case TipoCeldaMapa::MUELLE_CENTRO:        colCel = GetColor(0x42A5F5FF); break;
+                        case TipoCeldaMapa::MUELLE_SUR:           colCel = GetColor(0xAB47BCFF); break;
+                        case TipoCeldaMapa::BLOQUEO_MANTENIMIENTO: colCel = GetColor(0xC62828FF); break;
+                    }
+
+                    bool hoverCell = !hayPopup && grafo.esPasilloBloqueable(f, c) && CheckCollisionPointRec(mousePos, rCell);
+                    if (hoverCell) {
+                        colCel = ColorBrightness(colCel, 0.22f);
+                    }
+                    DrawRectangleRec(rCell, colCel);
+                    DrawRectangleLinesEx(rCell, 1.0f, hoverCell ? WHITE : ColorAlpha(borderCol, 0.35f));
+
+                    if (tipo == TipoCeldaMapa::BLOQUEO_MANTENIMIENTO) {
+                        float padX = cellSize * 0.22f;
+                        DrawLineEx({ rCell.x + padX, rCell.y + padX },
+                                   { rCell.x + cellSize - padX, rCell.y + cellSize - padX },
+                                   2.6f * scale, WHITE);
+                        DrawLineEx({ rCell.x + cellSize - padX, rCell.y + padX },
+                                   { rCell.x + padX, rCell.y + cellSize - padX },
+                                   2.6f * scale, WHITE);
+                    }
+                }
+            }
+
+            // Etiquetas nitidas por zona sobre el plano
+            auto drawZoneLabel = [&](int fMin, int fMax, int cMin, int cMax, const char* lbl, Color tCol) {
+                Rectangle rZ = {
+                    gridX + static_cast<float>(cMin) * cellSize,
+                    gridY + static_cast<float>(fMin) * cellSize,
+                    static_cast<float>(cMax - cMin + 1) * cellSize,
+                    static_cast<float>(fMax - fMin + 1) * cellSize
+                };
+                DrawRectangleLinesEx(rZ, 2.0f, ColorAlpha(WHITE, 0.45f));
+                float fs = std::max(10.5f * scale, std::min(15.5f * scale, cellSize * 0.38f));
+                Vector2 ts = MeasureTextEx(fontBold, lbl, fs, 1.0f);
+                if (ts.x > rZ.width - 4.0f) {
+                    fs = fs * ((rZ.width - 4.0f) / ts.x);
+                    ts = MeasureTextEx(fontBold, lbl, fs, 1.0f);
+                }
+                DrawTextClean(fontBold, lbl,
+                    { rZ.x + (rZ.width - ts.x) * 0.5f, rZ.y + (rZ.height - ts.y) * 0.5f }, fs, tCol);
+            };
+
+            drawZoneLabel(4, 7, 0, 1, "ENTRADA", WHITE);
+            drawZoneLabel(1, 3, 5, 12, "DELICADO", WHITE);
+            drawZoneLabel(5, 6, 5, 11, "PESADO", WHITE);
+            drawZoneLabel(8, 9, 5, 10, "IRREGULAR", WHITE);
+            drawZoneLabel(11, 11, 3, 4, "CARGA 1", BLACK);
+            drawZoneLabel(11, 11, 14, 15, "CARGA 2", BLACK);
+            drawZoneLabel(1, 2, 18, 19, "NORTE", WHITE);
+            drawZoneLabel(5, 6, 18, 19, "CENTRO", WHITE);
+            drawZoneLabel(9, 10, 18, 19, "SUR", WHITE);
+
+            // Overlay del grafo exclusivamente en Modo Debug (Ctrl + D)
+            if (modoDebug) {
+                const auto& ady = grafo.getAdyacencia();
+                for (int u = 0; u < GrafoAlmacen::TOTAL_NODOS; u++) {
+                    if (!grafo.esTransitableNodo(u)) continue;
+                    Vector2 pu = getCellCenter(u);
+                    for (const auto& ar : ady[u]) {
+                        if (ar.destino > u && grafo.esTransitableNodo(ar.destino)) {
+                            Vector2 pv = getCellCenter(ar.destino);
+                            DrawLineEx(pu, pv, 1.4f * scale, ColorAlpha(SKYBLUE, 0.28f));
+                        }
+                    }
+                }
+                for (int u = 0; u < GrafoAlmacen::TOTAL_NODOS; u++) {
+                    if (!grafo.esTransitableNodo(u)) continue;
+                    DrawCircleV(getCellCenter(u), std::max(2.0f, cellSize * 0.08f), ColorAlpha(SKYBLUE, 0.45f));
+                }
+            }
+
+            // Capa opcional de Red Troncal Minima
+            if (mostrarRedMinima) {
+                for (const auto& ar : redMin.aristas) {
+                    for (size_t i = 0; i + 1 < ar.rutaNodos.size(); i++) {
+                        DrawLineEx(getCellCenter(ar.rutaNodos[i]), getCellCenter(ar.rutaNodos[i + 1]),
+                            4.0f * scale, ColorAlpha(emeraldCol, 0.85f));
+                    }
+                }
+                for (const auto& pc : grafo.getPuntosCriticos()) {
+                    if (grafo.esTransitableNodo(pc.nodoAcceso)) {
+                        Vector2 pa = getCellCenter(pc.nodoAcceso);
+                        float dotRad = std::max(4.0f, cellSize * 0.16f);
+                        DrawCircleV(pa, dotRad, emeraldCol);
+                        DrawCircleLinesV(pa, dotRad, WHITE);
+                    }
+                }
+            }
+
+            // Rutas activas de los robots AMR
+            for (const auto& r : flotaMapa) {
+                if (r.rutaNodos.empty() || r.indicePasoRuta >= r.rutaNodos.size()) continue;
+                Color rCol = ColorAlpha(GetCatColor(r.categoriaAsignada), 0.78f);
+                Vector2 prevPt = {
+                    gridX + (r.posX + 0.5f) * cellSize,
+                    gridY + (r.posY + 0.5f) * cellSize
+                };
+                for (size_t k = r.indicePasoRuta + 1; k < r.rutaNodos.size(); k++) {
+                    Vector2 nextPt = getCellCenter(r.rutaNodos[k]);
+                    DrawLineEx(prevPt, nextPt, 2.4f * scale, rCol);
+                    prevPt = nextPt;
+                }
+                DrawCircleV(prevPt, std::max(3.0f, cellSize * 0.12f), rCol);
+            }
+
+            // Robots AMR animados sobre el plano
+            for (const auto& r : flotaMapa) {
+                Vector2 rPos = {
+                    gridX + (r.posX + 0.5f) * cellSize,
+                    gridY + (r.posY + 0.5f) * cellSize
+                };
+                float rRad = cellSize * 0.34f;
+                Color bodyCol = GetCatColor(r.categoriaAsignada);
+                Color ringCol = WHITE;
+                if (r.bloqueadoSinRuta || wes.estaEnParadaEmergencia()) {
+                    ringCol = redCol;
+                } else if (r.estado == EstadoAMR::RECARGANDO || r.estado == EstadoAMR::YENDO_A_RECARGA) {
+                    ringCol = GOLD;
+                }
+
+                DrawCircleV(rPos, rRad, bodyCol);
+                if (r.bloqueadoSinRuta || wes.estaEnParadaEmergencia()) {
+                    DrawCircleLinesEx(rPos, rRad, 2.5f * scale, redCol);
+                } else {
+                    DrawCircleLinesEx(rPos, rRad, 1.8f * scale, ringCol);
+                }
+
+                // Indicador de carga cuando transporta un repuesto
+                if (r.cargaPedido.has_value()) {
+                    float pkgSz = std::max(6.0f, rRad * 0.62f);
+                    Rectangle rPkg = { rPos.x + rRad * 0.25f, rPos.y - rRad * 0.95f, pkgSz, pkgSz };
+                    DrawRectangleRec(rPkg, GOLD);
+                    DrawRectangleLinesEx(rPkg, 1.0f, BLACK);
+                }
+
+                // Nombre del robot (AMR-N)
+                float lblSize = std::max(9.5f * scale, std::min(12.0f * scale, cellSize * 0.28f));
+                Vector2 szNom = MeasureTextEx(fontBold, r.nombre.c_str(), lblSize, 1.0f);
+                DrawTextClean(fontBold, r.nombre.c_str(),
+                    { rPos.x - szNom.x * 0.5f, rPos.y - rRad - lblSize - 1.0f }, lblSize, textMain);
+
+                // Mini barra de bateria
+                float batW = cellSize * 0.68f;
+                float batH = std::max(3.5f, 4.0f * scale);
+                float batX = rPos.x - batW * 0.5f;
+                float batY = rPos.y + rRad + 2.0f;
+                float batRatio = std::clamp(static_cast<float>(r.bateria / 100.0), 0.0f, 1.0f);
+                Color batCol = (r.bateria <= r.umbralBateriaCarga) ? redCol : ((r.bateria < 45.0) ? amberCol : greenCol);
+                DrawRectangleRec({ batX, batY, batW, batH }, headerBg);
+                if (batRatio > 0.0f) {
+                    DrawRectangleRec({ batX, batY, batW * batRatio, batH }, batCol);
+                }
+                DrawRectangleLinesEx({ batX, batY, batW, batH }, 1.0f, borderCol);
+            }
+
+            // Clic izquierdo estricto dentro del grid 20x12 para bloquear/desbloquear pasillo
+            if (!hayPopup && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, rGridBounds)) {
+                int colClick = static_cast<int>((mousePos.x - gridX) / cellSize);
+                int filaClick = static_cast<int>((mousePos.y - gridY) / cellSize);
+                if (colClick >= 0 && colClick < GrafoAlmacen::COLUMNAS &&
+                    filaClick >= 0 && filaClick < GrafoAlmacen::FILAS) {
+                    wes.alternarBloqueoCelda(filaClick, colClick);
+                }
+            }
+
+            // --- PANEL DERECHO: CONECTIVIDAD, METRICAS, CONTROLES Y LEYENDA ---
+            float rx = rRight.x + 14 * scale;
+            float rw = rightW - 28 * scale;
+            float ry = rRight.y + 12 * scale;
+
+            // 1) Banner de Conectividad
+            float connBaseH = conn.todoConectado ? (68 * scale) : std::min(148 * scale, (78 + static_cast<float>(conn.alertas.size()) * 18) * scale);
+            Rectangle rBannerConn = { rx, ry, rw, connBaseH };
+            Color bannerCol = conn.todoConectado ? greenCol : redCol;
+            DrawRectangleRounded(rBannerConn, 0.08f, 6, ColorAlpha(bannerCol, 0.22f));
+            DrawRectangleRoundedLines(rBannerConn, 0.08f, 6, bannerCol);
+
+            if (conn.todoConectado) {
+                DrawTextClean(fontBold, "100% Conectado", { rx + 12 * scale, ry + 12 * scale }, fTitle, GetColor(0x81C784FF));
+                DrawTextClean(fontReg, "Todas las zonas operativas accesibles.",
+                    { rx + 12 * scale, ry + 38 * scale }, fHelper, textMain);
+            } else {
+                DrawTextClean(fontBold, TextFormat("ALERTA DE AISLAMIENTO (%.0f%%)", conn.porcentajeConectividad),
+                    { rx + 12 * scale, ry + 10 * scale }, fBody, GetColor(0xFF8A80FF));
+                for (size_t i = 0; i < conn.alertas.size() && i < 4; i++) {
+                    DrawTextClean(fontReg, conn.alertas[i].c_str(),
+                        { rx + 12 * scale, ry + (36 + static_cast<float>(i) * 18) * scale }, 12.0f * scale, textMain);
+                }
+            }
+            ry += connBaseH + 10 * scale;
+
+            // 2) Tarjeta de Metricas Espaciales en Vivo
+            int robotsEnRuta = 0;
+            int robotsBloqueados = 0;
+            for (const auto& r : flotaMapa) {
+                if (!r.rutaNodos.empty() &&
+                    (r.estado == EstadoAMR::RECOGIENDO_RACK ||
+                     r.estado == EstadoAMR::LLEVANDO_A_SALIDA ||
+                     r.estado == EstadoAMR::YENDO_A_RECARGA)) {
+                    robotsEnRuta++;
+                }
+                if (r.bloqueadoSinRuta) robotsBloqueados++;
+            }
+
+            float metH = (robotsBloqueados > 0 ? 124.0f : 104.0f) * scale;
+            Rectangle rMetCard = { rx, ry, rw, metH };
+            DrawRectangleRounded(rMetCard, 0.06f, 6, cardBg);
+            DrawRectangleRoundedLines(rMetCard, 0.06f, 6, borderCol);
+
+            float my = ry + 10 * scale;
+            DrawTextClean(fontBold, TextFormat("Red Troncal Minima: %.1f m", redMin.pesoTotalMetros),
+                { rx + 12 * scale, my }, fHelper, emeraldCol);
+            my += 22 * scale;
+            DrawTextClean(fontReg, TextFormat("Pasillos Bloqueados: %d", grafo.contarBloqueos()),
+                { rx + 12 * scale, my }, fHelper, textMain);
+            my += 22 * scale;
+            DrawTextClean(fontReg, TextFormat("Robots en Ruta: %d / %d", robotsEnRuta, static_cast<int>(flotaMapa.size())),
+                { rx + 12 * scale, my }, fHelper, textMain);
+            if (robotsBloqueados > 0) {
+                my += 20 * scale;
+                DrawTextClean(fontBold, TextFormat("Robots sin ruta: %d", robotsBloqueados),
+                    { rx + 12 * scale, my }, fHelper, GetColor(0xFF8A80FF));
+            }
+            my += 22 * scale;
+            DrawTextClean(fontBold, TextFormat("Estado Seguridad: %s", wes.estaEnParadaEmergencia() ? "DETENIDO (E-STOP)" : "OPERATIVO"),
+                { rx + 12 * scale, my }, fHelper, wes.estaEnParadaEmergencia() ? GetColor(0xFF8A80FF) : GetColor(0x81C784FF));
+
+            ry += metH + 10 * scale;
+
+            // 3) Botones de Control Operativo
+            float btnH = 38.0f * scale;
+            if (DrawBtn(fontBold, { rx, ry, rw, btnH },
+                mostrarRedMinima ? "Ocultar Red Minima" : "Mostrar Red Minima",
+                mostrarRedMinima ? emeraldCol : cardBg, mostrarRedMinima ? WHITE : emeraldCol,
+                mostrarRedMinima ? BLACK : textMain, fHelper, mousePos) && !hayPopup) {
+                mostrarRedMinima = !mostrarRedMinima;
+            }
+            ry += btnH + 8 * scale;
+
+            if (DrawBtn(fontBold, { rx, ry, rw, btnH }, "Limpiar Bloqueos",
+                cardBg, borderCol, textMain, fHelper, mousePos) && !hayPopup) {
+                wes.limpiarBloqueosMapa();
+            }
+            ry += btnH + 8 * scale;
+
+            bool estopOn = wes.estaEnParadaEmergencia();
+            if (DrawBtn(fontBold, { rx, ry, rw, btnH + 4 * scale },
+                estopOn ? "REANUDAR OPERACION" : "PARADA EMERGENCIA (E-STOP)",
+                estopOn ? greenCol : redCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                wes.setParadaEmergencia(!estopOn);
+            }
+            ry += btnH + 14 * scale;
+
+            // 4) Leyenda Compacta (2 columnas x 4 filas para adaptarse sin solaparse)
+            float legH = rRight.y + rRight.height - ry - 10 * scale;
+            if (legH >= 74 * scale) {
+                Rectangle rLeg = { rx, ry, rw, legH };
+                DrawRectangleRounded(rLeg, 0.06f, 6, cardBg);
+                DrawRectangleRoundedLines(rLeg, 0.06f, 6, borderCol);
+                DrawTextClean(fontBold, "LEYENDA DEL PLANO", { rx + 12 * scale, ry + 8 * scale }, fHelper, textSub);
+
+                struct ItemLeyenda { Color col; const char* txt; };
+                const ItemLeyenda items[8] = {
+                    { GetColor(0x1565C0FF), "Entrada" },
+                    { GetColor(0x00ACC1FF), "Delicado" },
+                    { GetColor(0xFB8C00FF), "Pesado" },
+                    { GetColor(0x9C27B0FF), "Irregular" },
+                    { GetColor(0xFDD835FF), "Carga Bateria" },
+                    { GetColor(0x26A69AFF), "Muelles N/C/S" },
+                    { GetColor(0xC62828FF), "Bloqueo" },
+                    { emeraldCol,           "Red Minima" }
+                };
+
+                float lyBase = ry + 30 * scale;
+                float colLegW = (rw - 24 * scale) * 0.5f;
+                float stepY = std::min(24.0f * scale, std::max(14.0f * scale, (legH - 36.0f * scale) / 4.0f));
+                for (int i = 0; i < 8; i++) {
+                    int colIdx = i / 4;
+                    int rowIdx = i % 4;
+                    float ix = rx + 12 * scale + static_cast<float>(colIdx) * colLegW;
+                    float iy = lyBase + static_cast<float>(rowIdx) * stepY;
+                    DrawRectangleRec({ ix, iy + 2 * scale, 11 * scale, 11 * scale }, items[i].col);
+                    DrawRectangleLinesEx({ ix, iy + 2 * scale, 11 * scale, 11 * scale }, 1.0f, WHITE);
+                    DrawTextClean(fontReg, items[i].txt, { ix + 17 * scale, iy }, 11.5f * scale, textMain);
+                }
             }
         }
 
@@ -1512,7 +1847,7 @@ int main() {
         // =========================================================================
         if (mostrarGuia) {
             DrawRectangle(0, 0, sw, sh, GetColor(0x000000DD));
-            Rectangle rG = { (sw - 780 * scale) * 0.5f, (sh - 470 * scale) * 0.5f, 780 * scale, 470 * scale };
+            Rectangle rG = { (sw - 800 * scale) * 0.5f, (sh - 500 * scale) * 0.5f, 800 * scale, 500 * scale };
             DrawRectangleRounded(rG, 0.03f, 8, panelBg);
             DrawRectangleRoundedLines(rG, 0.03f, 8, blueCol);
             DrawTextClean(fontBold, "GUIA RAPIDA DEL ALMACEN DE REPUESTOS", { rG.x + 24 * scale, rG.y + 18 * scale }, fTitle, textMain);
@@ -1523,12 +1858,14 @@ int main() {
                 "2. ALMACEN [F2]: Vea espacio disponible por estanteria, zonas y administre los robots.",
                 "3. SALIDA [F3]: Use 'Elegir Paquetes' en cualquier linea de repartidor para pedir repuestos",
                 "   cercanos de su zona con la urgencia deseada.",
-                "4. MAPA [F4] y AUDITORIA [F5]: Buscador de repuestos, catalogo completo y demoras.",
-                "5. ATAJOS: [Ctrl+D] Modo Normal / Debug (velocidad y pasos), [ESC]/[F11] Pantalla."
+                "4. MAPA [F4]: Plano en vivo; clic en pasillos para bloquear, ver red minima y usar E-STOP.",
+                "5. AUDITORIA [F5]: Buscador de repuestos, catalogo completo con filtros y demoras.",
+                "6. ATAJOS: [Ctrl+D] Modo Normal / Debug (velocidad y pasos), [ESC]/[F11] Pantalla."
             };
-            for (int i = 0; i < 7; i++) {
-                DrawTextClean((i % 2 == 0) ? fontBold : fontReg, gl[i],
-                    { rG.x + 24 * scale, rG.y + (64 + i * 44) * scale }, fHelper, (i % 2 == 0) ? textMain : textSub);
+            for (int i = 0; i < 8; i++) {
+                bool esLineaTitulo = (i != 1 && i != 4);
+                DrawTextClean(esLineaTitulo ? fontBold : fontReg, gl[i],
+                    { rG.x + 24 * scale, rG.y + (62 + i * 42) * scale }, fHelper, esLineaTitulo ? textMain : textSub);
             }
             if (DrawBtn(fontBold, { rG.x + (rG.width - 180 * scale) * 0.5f, rG.y + rG.height - 60 * scale, 180 * scale, 42 * scale },
                 "Cerrar (ESC)", blueCol, WHITE, WHITE, fBody, mousePos)) {

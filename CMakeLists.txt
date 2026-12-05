@@ -36,6 +36,7 @@ add_executable(SmartWarehouse
     src/main.cpp
     src/WarehouseManager.cpp
     src/WESController.cpp
+    src/GrafoAlmacen.cpp
 )
 
 # 4. Seleccion de libreria estatica de Raylib segun compilador (KISS: MSVC y MinGW)
@@ -65,3 +66,36 @@ if(MINGW)
         -mwindows
     )
 endif()
+
+# 5. Suite de pruebas unitarias e integrales (headless, sin Raylib ni -mwindows)
+enable_testing()
+
+add_executable(test_wes
+    tests/test_wes.cpp
+    src/WarehouseManager.cpp
+    src/WESController.cpp
+    src/GrafoAlmacen.cpp
+)
+
+target_include_directories(test_wes PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+)
+
+target_compile_definitions(test_wes PRIVATE
+    REPO_ROOT_DIR="${CMAKE_SOURCE_DIR}"
+)
+
+target_link_libraries(test_wes PRIVATE
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog_header_only
+)
+
+if(MINGW)
+    target_link_options(test_wes PRIVATE
+        -static
+        -static-libgcc
+        -static-libstdc++
+    )
+endif()
+
+add_test(NAME SmartWarehouseTests COMMAND test_wes)
