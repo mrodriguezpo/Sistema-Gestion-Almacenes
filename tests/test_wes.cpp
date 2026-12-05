@@ -477,8 +477,8 @@ void testWESNavegacionBateriaYEStop() {
     EXPECT_TRUE(wes.getConectividadMapa().todoConectado);
     EXPECT_TRUE(wes.getRedMinimaMapa().arbolCompleto);
 
-    // Celda ocupada por AMR-1 en spawn (5,3) no puede bloquearse
-    EXPECT_FALSE(wes.alternarBloqueoCelda(5, 3));
+    // Celda ocupada por AMR-1 en su estacion de carga (19,5) no puede bloquearse
+    EXPECT_FALSE(wes.alternarBloqueoCelda(19, 5));
     EXPECT_FALSE(wes.getLogNotificaciones().empty());
     EXPECT_EQ(wes.getLogNotificaciones().front().nivel, std::string("WARN"));
 
@@ -527,7 +527,7 @@ void testWESNavegacionBateriaYEStop() {
     EXPECT_EQ(wes.getLogNotificaciones().front().nivel, std::string("OK"));
 
     wes.setPausado(false);
-    for (int i = 0; i < 100 && wes.getMetricas().pedidosCompletados < 1; ++i) {
+    for (int i = 0; i < 250 && wes.getMetricas().pedidosCompletados < 1; ++i) {
         wes.actualizar(0.25f);
     }
     EXPECT_TRUE(wes.getTickActual() > tickCongelado);

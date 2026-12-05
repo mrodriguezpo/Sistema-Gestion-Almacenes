@@ -114,7 +114,7 @@ void WESController::agregarRobotDinamico(const std::string& categoriaOpcional) {
     bot.estado = EstadoAMR::IDLE;
 
     static constexpr int spawnBase[4][2] = {
-        {5, 3}, {10, 3}, {15, 3}, {18, 26}
+        {19, 5}, {19, 12}, {19, 19}, {19, 26}
     };
     static constexpr int spawnExtra[5][2] = {
         {1, 3}, {3, 3}, {7, 3}, {12, 3}, {17, 3}
