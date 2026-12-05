@@ -248,6 +248,7 @@ bool WarehouseManager::registrarPedido(int id, const std::string& descripcion, i
     p.solicitadoPorMensajero = false;
 
     cintaRecepcion.enqueue(p);
+    sincronizarCintasPorCategoria();
     catalogoGlobal.push_back(p);
     indiceCatalogo[id] = catalogoGlobal.size() - 1;
     diccionarioZonas[p.zonaDestino].push_back(id);
@@ -280,6 +281,7 @@ bool WarehouseManager::procesarAlmacenamiento(double tiempoActual) {
     }
 
     if (!almacenado) return false;
+    sincronizarCintasPorCategoria();
 
     elegido.estado = "Almacenado";
     elegido.tiempoIngresoRack = std::max(0.0, tiempoActual);
@@ -495,7 +497,7 @@ bool WarehouseManager::deshacerAccion() {
         p.estado = "En Espera";
         p.tiempoIngresoRack = -1.0;
         cintaRecepcion.enqueue(p);
-
+        sincronizarCintasPorCategoria();
         auto it = indiceCatalogo.find(p.id);
         if (it != indiceCatalogo.end()) {
             Pedido& item = catalogoGlobal[it->second];
@@ -639,6 +641,7 @@ bool WarehouseManager::marcarSolicitadoPorMensajero(int idPedido, int idLinea, i
                 }
                 cintaRecepcion.enqueue(actual);
             }
+            sincronizarCintasPorCategoria();
         }
     } else if (item.estado == "Almacenado") {
         int idxCarril = getCarrilPorCategoria(item.categoria) - 1;
@@ -784,7 +787,10 @@ int WarehouseManager::recargarRobotsFueraDeServicio() {
 
 bool WarehouseManager::eliminarHistorialYCSV(const std::string& rutaArchivo) {
     cintaRecepcion.limpiar();
-    for (int c = 0; c < 3; c++) carrilesRack[c].limpiar();
+    for (int c = 0; c < 3; c++) {
+        cintasPorCategoria[c].limpiar();
+        carrilesRack[c].limpiar();
+    }
     while (!historialUndo.empty()) historialUndo.pop();
     catalogoGlobal.clear();
     indiceCatalogo.clear();
@@ -843,7 +849,10 @@ bool WarehouseManager::cargarDesdeCSV(const std::string& rutaArchivo, double tie
 
     std::string linea;
     cintaRecepcion.limpiar();
-    for (int c = 0; c < 3; c++) carrilesRack[c].limpiar();
+    for (int c = 0; c < 3; c++) {
+        cintasPorCategoria[c].limpiar();
+        carrilesRack[c].limpiar();
+    }
     while (!historialUndo.empty()) historialUndo.pop();
     catalogoGlobal.clear();
     indiceCatalogo.clear();
@@ -956,7 +965,19 @@ bool WarehouseManager::cargarDesdeCSV(const std::string& rutaArchivo, double tie
         }
     }
     archivo.close();
+    sincronizarCintasPorCategoria();
     return true;
+}
+
+void WarehouseManager::sincronizarCintasPorCategoria() {
+    for (int c = 0; c < 3; c++) {
+        cintasPorCategoria[c].limpiar();
+    }
+    const auto items = cintaRecepcion.exportarVector();
+    for (const auto& p : items) {
+        int idx = std::clamp(getCarrilPorCategoria(p.categoria) - 1, 0, 2);
+        cintasPorCategoria[idx].enqueue(p);
+    }
 }
 
 bool WarehouseManager::buscarIncidencia(int idPedido, RegistroIncidencia& salida) const {
@@ -980,6 +1001,11 @@ std::vector<RegistroIncidencia> WarehouseManager::getIncidenciasVector() const {
 
 std::vector<Pedido> WarehouseManager::getColaRecepcionVector() const {
     return cintaRecepcion.exportarVector();
+}
+
+std::vector<Pedido> WarehouseManager::getCintaCategoriaVector(int idCarril) const {
+    int idx = std::clamp(idCarril - 1, 0, 2);
+    return cintasPorCategoria[idx].exportarVector();
 }
 
 std::vector<Pedido> WarehouseManager::getCarrilRackVector(int idCarril) const {

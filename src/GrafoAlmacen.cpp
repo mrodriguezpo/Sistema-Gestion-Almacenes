@@ -40,16 +40,11 @@ GrafoAlmacen::GrafoAlmacen() {
 }
 
 void GrafoAlmacen::inicializarMapaBase() {
-    // Rellenar todo el plano transitable como PASILLO_PRINCIPAL, manteniendo las franjas medias de 2 de ancho
+    // Rellenar todo el plano transitable como PASILLO_PRINCIPAL sin espacios oscuros
     for (int f = 0; f < FILAS; ++f) {
         for (int c = 0; c < COLUMNAS; ++c) {
             gridBase[f][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
         }
-    }
-
-    // Franja separadora bajo el pasillo medio de 2 de ancho (fila 12) para conservar pasillos medios de 2 tiles
-    for (int c = 5; c <= 30; ++c) {
-        gridBase[12][c] = TipoCeldaMapa::PASILLO;
     }
 
     // 2. Zonas fisicas no transitables

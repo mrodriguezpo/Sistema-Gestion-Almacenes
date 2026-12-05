@@ -611,35 +611,58 @@ int main() {
             // --- PANEL DERECHO: VISUALIZACION DIDACTICA DE CINTA (COLA HORIZONTAL) Y REVERSION (PILA VERTICAL) ---
             DrawTextClean(fontBold, "FLUJO DE RECEPCION Y REVERSION", { rRight.x + 16 * scale, rRight.y + 12 * scale }, fTitle, GetColor(0xFFB74DFF));
 
-            // 1) Cinta Horizontal (Cola visual: entra por la derecha, sale por la izquierda hacia estanteria)
-            float cintaH = modoDebug ? 148.0f * scale : 102.0f * scale;
+            // 1) 3 Cintas Dedicadas por Categoria (Delicado, Pesado, Irregular)
+            float cintaH = modoDebug ? 212.0f * scale : 170.0f * scale;
             Rectangle rCintaBox = { rRight.x + 16 * scale, rRight.y + 42 * scale, rightW - 32 * scale, cintaH };
             DrawRectangleRounded(rCintaBox, 0.06f, 6, cardBg);
             DrawRectangleRoundedLines(rCintaBox, 0.06f, 6, amberCol);
 
-            auto cintaVec = manager.getColaRecepcionVector();
-            DrawTextClean(fontBold, TextFormat("Cinta de Escaneo: %d en fila  (Sale primero ->)", static_cast<int>(cintaVec.size())),
+            auto cintaTotalVec = manager.getColaRecepcionVector();
+            DrawTextClean(fontBold, TextFormat("Cintas de Escaneo por Tipo: %d en fila  (Sale primero ->)", static_cast<int>(cintaTotalVec.size())),
                 { rCintaBox.x + 12 * scale, rCintaBox.y + 8 * scale }, fBody, textMain);
 
-            // Dibujar casillas horizontales de la fila de cinta
-            int slotsCinta = 5;
-            float slotCW = (rCintaBox.width - 24 * scale - (slotsCinta - 1) * 6 * scale) / slotsCinta;
-            float slotCY = rCintaBox.y + 36 * scale;
-            for (int i = 0; i < slotsCinta; i++) {
-                Rectangle rSlot = { rCintaBox.x + 12 * scale + i * (slotCW + 6 * scale), slotCY, slotCW, 52 * scale };
-                bool occ = (i < static_cast<int>(cintaVec.size()));
-                Color sCol = occ ? GetCatColor(cintaVec[i].categoria) : headerBg;
-                DrawRectangleRounded(rSlot, 0.16f, 4, sCol);
-                DrawRectangleRoundedLines(rSlot, 0.16f, 4, (i == 0 && occ) ? WHITE : borderCol);
-                if (occ) {
-                    DrawTextClean(fontBold, TextFormat("#%d", cintaVec[i].id), { rSlot.x + 8 * scale, rSlot.y + 6 * scale }, fHelper, WHITE);
-                    DrawTextClean(fontReg, cintaVec[i].categoria.substr(0, 4).c_str(), { rSlot.x + 8 * scale, rSlot.y + 26 * scale }, fHelper, WHITE);
-                } else {
-                    DrawTextClean(fontReg, "Libre", { rSlot.x + 12 * scale, rSlot.y + 16 * scale }, fHelper, textSub);
+            float beltStartY = rCintaBox.y + 34 * scale;
+            float beltRowH = 40.0f * scale;
+            float beltLblW = 108.0f * scale;
+            int slotsCinta = 4;
+            float slotAreaW = rCintaBox.width - 24 * scale - beltLblW - 8 * scale;
+            float slotCW = (slotAreaW - (slotsCinta - 1) * 5 * scale) / slotsCinta;
+
+            for (int c = 1; c <= 3; c++) {
+                std::string nomCat = WarehouseManager::getNombreCategoriaCarril(c);
+                Color cCat = GetCatColor(nomCat);
+                auto cintaCat = manager.getCintaCategoriaVector(c);
+                float by = beltStartY + (c - 1) * (beltRowH + 4 * scale);
+
+                DrawRectangleRounded({ rCintaBox.x + 12 * scale, by, beltLblW, beltRowH }, 0.16f, 4, ColorAlpha(cCat, 0.20f));
+                DrawRectangleRoundedLinesEx({ rCintaBox.x + 12 * scale, by, beltLblW, beltRowH }, 0.16f, 4, 1.2f, cCat);
+                DrawTextClean(fontBold, TextFormat("%s (%d)", nomCat.c_str(), static_cast<int>(cintaCat.size())),
+                    { rCintaBox.x + 18 * scale, by + 11 * scale }, 12.0f * scale, cCat);
+
+                for (int i = 0; i < slotsCinta; i++) {
+                    Rectangle rSlot = {
+                        rCintaBox.x + 12 * scale + beltLblW + 8 * scale + i * (slotCW + 5 * scale),
+                        by,
+                        slotCW,
+                        beltRowH
+                    };
+                    bool occ = (i < static_cast<int>(cintaCat.size()));
+                    Color sCol = occ ? cCat : headerBg;
+                    DrawRectangleRounded(rSlot, 0.16f, 4, sCol);
+                    DrawRectangleRoundedLines(rSlot, 0.16f, 4, (i == 0 && occ) ? WHITE : borderCol);
+                    if (occ) {
+                        DrawTextClean(fontBold, TextFormat("#%d", cintaCat[i].id),
+                            { rSlot.x + 6 * scale, rSlot.y + 4 * scale }, 11.5f * scale, WHITE);
+                        DrawTextClean(fontReg, cintaCat[i].descripcion.substr(0, 7).c_str(),
+                            { rSlot.x + 6 * scale, rSlot.y + 20 * scale }, 10.0f * scale, ColorAlpha(WHITE, 0.9f));
+                    } else {
+                        DrawTextClean(fontReg, "Libre",
+                            { rSlot.x + 10 * scale, rSlot.y + 12 * scale }, 11.0f * scale, textSub);
+                    }
                 }
             }
 
-            if (modoDebug && DrawBtn(fontBold, { rCintaBox.x + 12 * scale, rCintaBox.y + 100 * scale, rCintaBox.width - 24 * scale, 36 * scale },
+            if (modoDebug && DrawBtn(fontBold, { rCintaBox.x + 12 * scale, rCintaBox.y + 168 * scale, rCintaBox.width - 24 * scale, 34 * scale },
                 "Enviar Primero a Estanteria -> (Debug)", blueCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
                 wes.forzarAlmacenamientoManual();
             }

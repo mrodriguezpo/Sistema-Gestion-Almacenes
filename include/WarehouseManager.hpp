@@ -31,7 +31,8 @@ struct Robot {
 
 class WarehouseManager {
 private:
-    ColaFIFO<Pedido> cintaRecepcion;          // Cinta de entrada
+    ColaFIFO<Pedido> cintaRecepcion;          // Cinta general de entrada
+    ColaFIFO<Pedido> cintasPorCategoria[3];   // Cintas dedicadas: [0]: Delicado, [1]: Pesado, [2]: Irregular
     ColaFIFO<Pedido> carrilesRack[3];         // [0]: Delicado(1), [1]: Pesado(2), [2]: Irregular(3)
     std::stack<Pedido> historialUndo;         // Pila de reversion
     std::vector<Pedido> catalogoGlobal;       // Orden de llegada para CSV y paginacion
@@ -53,6 +54,7 @@ private:
     double umbralTimeoutRobotSegundos;
 
     void precargarCatalogoTrie();
+    void sincronizarCintasPorCategoria();
     void registrarIncidencia(const Pedido& p, const std::string& evento);
     void ejecutarViajeRobot(int idxRobot, bool fuePorTimeout, std::string& msgEvento);
 
@@ -114,6 +116,7 @@ public:
     int getCapacidadRack() const { return capacidadRack; }
     int getCapacidadRobotDefault() const { return capacidadRobotDefault; }
     std::vector<Pedido> getColaRecepcionVector() const;
+    std::vector<Pedido> getCintaCategoriaVector(int idCarril) const;
     std::vector<Pedido> getCarrilRackVector(int idCarril) const;
     std::vector<Pedido> getRackCompletoVector() const;
     std::vector<Pedido> getHistorialUndoVector() const;
