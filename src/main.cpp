@@ -1189,12 +1189,42 @@ int main() {
                     { rZ.x + (rZ.width - ts.x) * 0.5f, rZ.y + (rZ.height - ts.y) * 0.5f }, fs, tCol);
             };
 
+            auto drawChargingStationLabel = [&](int cMin, int cMax, const char* tipoLbl, Color accentCol) {
+                Rectangle rZ = {
+                    gridX + static_cast<float>(cMin) * cellSize,
+                    gridY + 11.0f * cellSize,
+                    static_cast<float>(cMax - cMin + 1) * cellSize,
+                    cellSize
+                };
+                DrawRectangleRec({ rZ.x + 1.0f, rZ.y + 1.0f, rZ.width - 2.0f, std::max(4.0f, cellSize * 0.16f) }, accentCol);
+                DrawRectangleLinesEx(rZ, 2.0f, ColorAlpha(WHITE, 0.55f));
+                float fsTop = std::max(8.5f * scale, std::min(11.0f * scale, cellSize * 0.27f));
+                float fsSub = std::max(8.5f * scale, std::min(11.5f * scale, cellSize * 0.28f));
+                Vector2 ts1 = MeasureTextEx(fontBold, "EST. CARGA", fsTop, 0.8f);
+                if (ts1.x > rZ.width - 4.0f) {
+                    fsTop *= (rZ.width - 4.0f) / ts1.x;
+                    ts1 = MeasureTextEx(fontBold, "EST. CARGA", fsTop, 0.8f);
+                }
+                Vector2 ts2 = MeasureTextEx(fontBold, tipoLbl, fsSub, 0.8f);
+                if (ts2.x > rZ.width - 4.0f) {
+                    fsSub *= (rZ.width - 4.0f) / ts2.x;
+                    ts2 = MeasureTextEx(fontBold, tipoLbl, fsSub, 0.8f);
+                }
+                float topY = rZ.y + std::max(4.0f, cellSize * 0.18f);
+                DrawTextClean(fontBold, "EST. CARGA",
+                    { rZ.x + (rZ.width - ts1.x) * 0.5f, topY }, fsTop, BLACK);
+                DrawTextClean(fontBold, tipoLbl,
+                    { rZ.x + (rZ.width - ts2.x) * 0.5f, topY + ts1.y + 1.0f }, fsSub, BLACK);
+            };
+
             drawZoneLabel(4, 7, 0, 1, "ENTRADA", WHITE);
             drawZoneLabel(1, 3, 5, 12, "DELICADO", WHITE);
             drawZoneLabel(5, 6, 5, 11, "PESADO", WHITE);
             drawZoneLabel(8, 9, 5, 10, "IRREGULAR", WHITE);
-            drawZoneLabel(11, 11, 3, 4, "CARGA 1", BLACK);
-            drawZoneLabel(11, 11, 14, 15, "CARGA 2", BLACK);
+            drawChargingStationLabel(2, 3, "DELICADO", GetColor(0x00ACC1FF));
+            drawChargingStationLabel(6, 7, "PESADO", GetColor(0xFB8C00FF));
+            drawChargingStationLabel(10, 11, "IRREGULAR", GetColor(0x9C27B0FF));
+            drawChargingStationLabel(14, 15, "EXPERTO", GetColor(0xF57F17FF));
             drawZoneLabel(1, 2, 18, 19, "NORTE", WHITE);
             drawZoneLabel(5, 6, 18, 19, "CENTRO", WHITE);
             drawZoneLabel(9, 10, 18, 19, "SUR", WHITE);
@@ -1414,7 +1444,7 @@ int main() {
                     { GetColor(0x00ACC1FF), "Delicado" },
                     { GetColor(0xFB8C00FF), "Pesado" },
                     { GetColor(0x9C27B0FF), "Irregular" },
-                    { GetColor(0xFDD835FF), "Carga Bateria" },
+                    { GetColor(0xFDD835FF), "Estacion Carga" },
                     { GetColor(0x26A69AFF), "Muelles N/C/S" },
                     { GetColor(0xC62828FF), "Bloqueo" },
                     { emeraldCol,           "Red Minima" }

@@ -46,7 +46,7 @@ void GrafoAlmacen::inicializarMapaBase() {
         }
     }
 
-    // 1. Pasillos principales
+    // 1. Pasillos principales conectados con Entrada, Estaciones de Carga y Salidas (Muelles)
     for (int f = 4; f <= 7; ++f) {
         gridBase[f][2] = TipoCeldaMapa::PASILLO_PRINCIPAL;
     }
@@ -54,10 +54,20 @@ void GrafoAlmacen::inicializarMapaBase() {
         gridBase[f][3] = TipoCeldaMapa::PASILLO_PRINCIPAL;
         gridBase[f][15] = TipoCeldaMapa::PASILLO_PRINCIPAL;
     }
-    for (int c = 3; c <= 16; ++c) {
+    for (int c = 3; c <= 15; ++c) {
         gridBase[4][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
         gridBase[7][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
+        gridBase[10][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
     }
+    gridBase[10][2] = TipoCeldaMapa::PASILLO_PRINCIPAL;
+
+    // Conexiones directas de los pasillos principales con las salidas de carga (Muelles N/C/S)
+    gridBase[1][16] = TipoCeldaMapa::PASILLO_PRINCIPAL;
+    gridBase[1][17] = TipoCeldaMapa::PASILLO_PRINCIPAL;
+    gridBase[5][16] = TipoCeldaMapa::PASILLO_PRINCIPAL;
+    gridBase[5][17] = TipoCeldaMapa::PASILLO_PRINCIPAL;
+    gridBase[9][16] = TipoCeldaMapa::PASILLO_PRINCIPAL;
+    gridBase[9][17] = TipoCeldaMapa::PASILLO_PRINCIPAL;
 
     // 2. Zonas físicas no transitables
     for (int f = 4; f <= 7; ++f) {
@@ -81,9 +91,13 @@ void GrafoAlmacen::inicializarMapaBase() {
         }
     }
 
-    // Estaciones de carga de batería
+    // Estaciones de carga (una dedicada para cada tipo de robot: Delicado, Pesado, Irregular, Experto)
+    gridBase[11][2] = TipoCeldaMapa::CARGA_BATERIA;
     gridBase[11][3] = TipoCeldaMapa::CARGA_BATERIA;
-    gridBase[11][4] = TipoCeldaMapa::CARGA_BATERIA;
+    gridBase[11][6] = TipoCeldaMapa::CARGA_BATERIA;
+    gridBase[11][7] = TipoCeldaMapa::CARGA_BATERIA;
+    gridBase[11][10] = TipoCeldaMapa::CARGA_BATERIA;
+    gridBase[11][11] = TipoCeldaMapa::CARGA_BATERIA;
     gridBase[11][14] = TipoCeldaMapa::CARGA_BATERIA;
     gridBase[11][15] = TipoCeldaMapa::CARGA_BATERIA;
 
@@ -110,17 +124,19 @@ void GrafoAlmacen::inicializarMapaBase() {
         }
     }
 
-    // 3. 9 anclas transitables de acceso a zonas críticas
+    // 3. 11 anclas transitables de acceso a zonas críticas
     puntosCriticos = {
-        {"Entrada",              TipoCeldaMapa::ENTRADA,              5,  2, nodoId(5, 2)},
-        {"Estanteria Delicado",  TipoCeldaMapa::ESTANTERIA_DELICADO,  4,  8, nodoId(4, 8)},
-        {"Estanteria Pesado",    TipoCeldaMapa::ESTANTERIA_PESADO,    7,  8, nodoId(7, 8)},
-        {"Estanteria Irregular", TipoCeldaMapa::ESTANTERIA_IRREGULAR, 10, 7, nodoId(10, 7)},
-        {"Carga 1",              TipoCeldaMapa::CARGA_BATERIA,        10, 3, nodoId(10, 3)},
-        {"Carga 2",              TipoCeldaMapa::CARGA_BATERIA,        10, 15, nodoId(10, 15)},
-        {"Muelle Norte",         TipoCeldaMapa::MUELLE_NORTE,         1,  17, nodoId(1, 17)},
-        {"Muelle Centro",        TipoCeldaMapa::MUELLE_CENTRO,        5,  17, nodoId(5, 17)},
-        {"Muelle Sur",           TipoCeldaMapa::MUELLE_SUR,           9,  17, nodoId(9, 17)}
+        {"Entrada",               TipoCeldaMapa::ENTRADA,              5,  2,  nodoId(5, 2)},
+        {"Estanteria Delicado",   TipoCeldaMapa::ESTANTERIA_DELICADO,  4,  8,  nodoId(4, 8)},
+        {"Estanteria Pesado",     TipoCeldaMapa::ESTANTERIA_PESADO,    7,  8,  nodoId(7, 8)},
+        {"Estanteria Irregular",  TipoCeldaMapa::ESTANTERIA_IRREGULAR, 10, 7,  nodoId(10, 7)},
+        {"Est. Carga Delicado",   TipoCeldaMapa::CARGA_BATERIA,        10, 3,  nodoId(10, 3)},
+        {"Est. Carga Pesado",     TipoCeldaMapa::CARGA_BATERIA,        10, 6,  nodoId(10, 6)},
+        {"Est. Carga Irregular",  TipoCeldaMapa::CARGA_BATERIA,        10, 10, nodoId(10, 10)},
+        {"Est. Carga Experto",    TipoCeldaMapa::CARGA_BATERIA,        10, 15, nodoId(10, 15)},
+        {"Muelle Norte",          TipoCeldaMapa::MUELLE_NORTE,         1,  17, nodoId(1, 17)},
+        {"Muelle Centro",         TipoCeldaMapa::MUELLE_CENTRO,        5,  17, nodoId(5, 17)},
+        {"Muelle Sur",            TipoCeldaMapa::MUELLE_SUR,           9,  17, nodoId(9, 17)}
     };
 }
 
@@ -272,7 +288,7 @@ int GrafoAlmacen::getNodoAccesoMuelle(int idLinea) const {
 }
 
 std::vector<int> GrafoAlmacen::getNodosEstacionesCarga() const {
-    return {nodoId(10, 3), nodoId(10, 15)}; // {203, 215}
+    return {nodoId(10, 3), nodoId(10, 6), nodoId(10, 10), nodoId(10, 15)};
 }
 
 std::vector<int> GrafoAlmacen::calcularRutaOptima(

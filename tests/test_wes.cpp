@@ -428,7 +428,8 @@ void testUnionFindConectividadYKruskalMST() {
 
     const auto mstAbierto = grafo.calcularRedMinimaKruskal();
     EXPECT_TRUE(mstAbierto.arbolCompleto);
-    EXPECT_EQ(mstAbierto.aristas.size(), static_cast<size_t>(8)); // 9 puntos criticos -> 8 aristas
+    EXPECT_EQ(grafo.getNodosEstacionesCarga().size(), static_cast<size_t>(4));
+    EXPECT_EQ(mstAbierto.aristas.size(), static_cast<size_t>(10)); // 11 puntos criticos -> 10 aristas
     EXPECT_TRUE(mstAbierto.pesoTotalMetros > 0.0f);
 
     UnionFind ufMst(static_cast<int>(grafo.getPuntosCriticos().size()));
@@ -457,7 +458,7 @@ void testUnionFindConectividadYKruskalMST() {
 
     const auto mstAislado = grafo.calcularRedMinimaKruskal();
     EXPECT_FALSE(mstAislado.arbolCompleto);
-    EXPECT_EQ(mstAislado.aristas.size(), static_cast<size_t>(7));
+    EXPECT_EQ(mstAislado.aristas.size(), static_cast<size_t>(9));
 
     // Limpiar bloqueos restaura el 100%
     grafo.limpiarBloqueos();

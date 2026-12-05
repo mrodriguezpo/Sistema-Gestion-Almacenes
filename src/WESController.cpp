@@ -473,6 +473,12 @@ bool WESController::iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado
 
     const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id);
 
+    int idxPreferida = -1;
+    if (r.categoriaAsignada == "Delicado") idxPreferida = 0;
+    else if (r.categoriaAsignada == "Pesado") idxPreferida = 1;
+    else if (r.categoriaAsignada == "Irregular") idxPreferida = 2;
+    else if (r.categoriaAsignada == "Experto" || r.perfil == PerfilAMR::EXPERTO) idxPreferida = 3;
+
     int mejorLibreIdx = -1;
     float mejorLibreMetros = 1e9f;
     std::vector<int> mejorLibreRuta;
@@ -489,6 +495,12 @@ bool WESController::iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado
         }
         const float dist = mapaGrafo.calcularLongitudRutaMetros(ruta);
         if (!estacionOcupada[s]) {
+            if (static_cast<int>(s) == idxPreferida) {
+                mejorLibreIdx = static_cast<int>(s);
+                mejorLibreMetros = dist;
+                mejorLibreRuta = std::move(ruta);
+                break;
+            }
             if (mejorLibreIdx == -1 || dist < mejorLibreMetros) {
                 mejorLibreIdx = static_cast<int>(s);
                 mejorLibreMetros = dist;
