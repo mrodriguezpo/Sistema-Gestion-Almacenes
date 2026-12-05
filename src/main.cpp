@@ -805,12 +805,15 @@ int main() {
                     DrawRectangleRounded(rBarFill, 0.5f, 4, cCat);
                 }
 
-                // Matriz optima de cuadritos pequenos representando los espacios reales (180 / 75 / 45)
+                // Matriz optima de cuadritos representando los espacios reales (180 / 75 / 45)
+                // En Irregular (c == 3), cada repuesto voluminoso ocupa 2 tiles contiguos (90 tiles = 45 pares).
                 auto vRk = manager.getCarrilRackVector(c);
-                int colsMat = (c == 1) ? 36 : ((c == 2) ? 25 : 15);
+                const int tilesPorItem = (c == 3) ? 2 : 1;
+                int colsMat = (c == 1) ? 36 : ((c == 2) ? 25 : 30);
                 int filasBase = (c == 1) ? 5 : 3;
-                int totalCeldas = (cap <= 240) ? std::max(1, cap) : (colsMat * filasBase);
-                int filasMat = std::max(1, (totalCeldas + colsMat - 1) / colsMat);
+                int totalItems = (cap <= 240) ? std::max(1, cap) : ((colsMat * filasBase) / tilesPorItem);
+                int itemsPorFila = std::max(1, colsMat / tilesPorItem);
+                int filasMat = std::max(1, (totalItems + itemsPorFila - 1) / itemsPorFila);
 
                 float matX = rE.x + 14 * scale;
                 float matY = rE.y + 42 * scale;
@@ -826,8 +829,8 @@ int main() {
                 }
 
                 int celdasOcup = (cap <= 240)
-                    ? std::min(totalCeldas, ocup)
-                    : static_cast<int>(ratioEst * static_cast<float>(totalCeldas) + 0.5f);
+                    ? std::min(totalItems, ocup)
+                    : static_cast<int>(ratioEst * static_cast<float>(totalItems) + 0.5f);
                 int celdasPed = (cap <= 240)
                     ? pedidosRep
                     : ((ocup > 0 && pedidosRep > 0)
@@ -835,13 +838,14 @@ int main() {
                         : 0);
 
                 Color gridFreeBorder = GetColor(0x2B3648FF);
-                for (int idx = 0; idx < totalCeldas; idx++) {
-                    int fila = idx / colsMat;
-                    int col  = idx % colsMat;
+                for (int idx = 0; idx < totalItems; idx++) {
+                    int fila = idx / itemsPorFila;
+                    int col  = (idx % itemsPorFila) * tilesPorItem;
+                    float wItem = (tilesPorItem == 2) ? (2.0f * cellW + gap) : cellW;
                     Rectangle rCel = {
                         matX + col * (cellW + gap),
                         matY + fila * (cellH + gap),
-                        cellW,
+                        wItem,
                         cellH
                     };
                     bool cellOcc = (idx < celdasOcup);
@@ -850,8 +854,23 @@ int main() {
                         bool cellPed = (cap <= 240) ? vRk[idx].solicitadoPorMensajero : (idx < celdasPed);
                         cellCol = cellPed ? GOLD : cCat;
                     }
-                    DrawRectangleRec(rCel, cellCol);
-                    DrawRectangleLinesEx(rCel, 1.0f, cellOcc ? ColorAlpha(WHITE, 0.35f) : gridFreeBorder);
+                    if (!cellOcc && tilesPorItem == 2) {
+                        // Mostrar los 2 tiles base libres antes de ser ocupados por un repuesto irregular
+                        Rectangle rT1 = { rCel.x, rCel.y, cellW, cellH };
+                        Rectangle rT2 = { rCel.x + cellW + gap, rCel.y, cellW, cellH };
+                        DrawRectangleRec(rT1, headerBg);
+                        DrawRectangleLinesEx(rT1, 1.0f, gridFreeBorder);
+                        DrawRectangleRec(rT2, headerBg);
+                        DrawRectangleLinesEx(rT2, 1.0f, gridFreeBorder);
+                    } else {
+                        DrawRectangleRec(rCel, cellCol);
+                        DrawRectangleLinesEx(rCel, 1.0f, cellOcc ? ColorAlpha(WHITE, 0.35f) : gridFreeBorder);
+                        if (cellOcc && tilesPorItem == 2) {
+                            float midX = rCel.x + cellW + gap * 0.5f;
+                            DrawLineEx({ midX, rCel.y + 2.0f }, { midX, rCel.y + rCel.height - 2.0f },
+                                       1.0f, ColorAlpha(BLACK, 0.25f));
+                        }
+                    }
                 }
 
                 // Pie compacto con resumen del frente de cola y acceso directo al catalogo
