@@ -344,7 +344,7 @@ void testGrafoAStarDijkstraPenalizacionYBloqueo() {
     const int nodoDelicado = grafo.getNodoAccesoCarril(1);
     const int nodoMuelleNorte = grafo.getNodoAccesoMuelle(1);
     EXPECT_EQ(nodoEntrada, GrafoAlmacen::nodoId(10, 2));
-    EXPECT_EQ(nodoDelicado, GrafoAlmacen::nodoId(5, 14));
+    EXPECT_EQ(nodoDelicado, GrafoAlmacen::nodoId(3, 14));
     EXPECT_EQ(nodoMuelleNorte, GrafoAlmacen::nodoId(2, 33));
 
     // A* vs Dijkstra producen la misma longitud minima en metros
@@ -363,8 +363,8 @@ void testGrafoAStarDijkstraPenalizacionYBloqueo() {
 
     // Bloqueo dinamico sobre celda intermedia de la ruta obliga a recalcular desvio
     const float distBase = grafo.calcularLongitudRutaMetros(rutaAStar);
-    const int nodoBloqueo = GrafoAlmacen::nodoId(5, 8);
-    EXPECT_TRUE(grafo.alternarBloqueoPasillo(5, 8));
+    const int nodoBloqueo = GrafoAlmacen::nodoId(3, 8);
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(3, 8));
     const auto rutaDesvio = grafo.calcularRutaOptima(nodoEntrada, nodoDelicado, {}, true);
     EXPECT_FALSE(rutaDesvio.empty());
     EXPECT_TRUE(std::find(rutaDesvio.begin(), rutaDesvio.end(), nodoBloqueo) == rutaDesvio.end());
@@ -579,7 +579,7 @@ void testWESNavegacionBateriaYEStop() {
         EXPECT_TRUE(bot.estado != EstadoAMR::RECARGANDO);
     }
 
-    EXPECT_TRUE(wes.alternarBloqueoCelda(5, 5));
+    EXPECT_TRUE(wes.alternarBloqueoCelda(6, 5));
     wes.setParadaEmergencia(true);
     wes.reiniciarEstadoWES();
     EXPECT_FALSE(wes.estaEnParadaEmergencia());

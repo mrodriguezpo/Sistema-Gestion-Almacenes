@@ -1310,9 +1310,11 @@ int main() {
                 const int ocupPes = manager.getCantidadEnCarril(2);
                 const int ocupIrr = manager.getCantidadEnCarril(3);
 
-                // Delicado: 60 slots 1x1 (f=2..4, c=5..24)
+                // Delicado: 60 slots 1x1 (fila 2 + pasillo en fila 3 + filas 4..5)
                 for (int idx = 0; idx < 60; idx++) {
-                    drawSlotModulo(2 + (idx / 20), 5 + (idx % 20), 1, 1, idx, 60, ocupDel, GetColor(0x00ACC1FF));
+                    int rowIdx = idx / 20;
+                    int fDel = (rowIdx == 0) ? 2 : (rowIdx + 3);
+                    drawSlotModulo(fDel, 5 + (idx % 20), 1, 1, idx, 60, ocupDel, GetColor(0x00ACC1FF));
                 }
                 // Pesado: 25 slots 2x1 (13 en f=8, 12 en f=9)
                 for (int idx = 0; idx < 25; idx++) {

@@ -40,45 +40,16 @@ GrafoAlmacen::GrafoAlmacen() {
 }
 
 void GrafoAlmacen::inicializarMapaBase() {
+    // Rellenar todo el plano transitable como PASILLO_PRINCIPAL, manteniendo las franjas medias de 2 de ancho
     for (int f = 0; f < FILAS; ++f) {
         for (int c = 0; c < COLUMNAS; ++c) {
-            gridBase[f][c] = TipoCeldaMapa::PASILLO;
+            gridBase[f][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
         }
     }
 
-    // 1. Pasillos principales largos y amplios (2-3 tiles de ancho para robots de 1, 2 y 4 tiles)
-    for (int f = 7; f <= 14; ++f) {
-        gridBase[f][2] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-    }
-    for (int f = 1; f <= 19; ++f) {
-        gridBase[f][3] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[f][4] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[f][31] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[f][32] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-    }
-    for (int c = 3; c <= 32; ++c) {
-        gridBase[1][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[5][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[6][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[10][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[11][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[17][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[18][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[19][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-    }
-
-    // Conexiones directas de los pasillos principales con las salidas de carga (Muelles N/C/S)
-    for (int f = 2; f <= 3; ++f) {
-        gridBase[f][32] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[f][33] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-    }
-    for (int f = 9; f <= 10; ++f) {
-        gridBase[f][32] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[f][33] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-    }
-    for (int f = 16; f <= 17; ++f) {
-        gridBase[f][32] = TipoCeldaMapa::PASILLO_PRINCIPAL;
-        gridBase[f][33] = TipoCeldaMapa::PASILLO_PRINCIPAL;
+    // Franja separadora bajo el pasillo medio de 2 de ancho (fila 12) para conservar pasillos medios de 2 tiles
+    for (int c = 5; c <= 30; ++c) {
+        gridBase[12][c] = TipoCeldaMapa::PASILLO;
     }
 
     // 2. Zonas fisicas no transitables
@@ -89,11 +60,12 @@ void GrafoAlmacen::inicializarMapaBase() {
         }
     }
 
-    // Estanteria Delicado: 60 columnas de 1x1 (20x3) -> 180 espacios en 3 pisos
-    for (int f = 2; f <= 4; ++f) {
-        for (int c = 5; c <= 24; ++c) {
-            gridBase[f][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
-        }
+    // Estanteria Delicado: 60 columnas de 1x1 divididas con pasillo de picking en fila 3 (ninguna fila inaccesible)
+    // Fila 2 (20 cols) + pasillo fila 3 + Filas 4..5 (20x2 back-to-back = 40 cols) -> 60 x 3 pisos = 180 espacios
+    for (int c = 5; c <= 24; ++c) {
+        gridBase[2][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
+        gridBase[4][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
+        gridBase[5][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
     }
 
     // Estanteria Pesado: 25 bloques de 2x1 (13 en fila 8 + 12 en fila 9) -> 75 espacios en 3 pisos
@@ -150,7 +122,7 @@ void GrafoAlmacen::inicializarMapaBase() {
     // 3. 11 anclas transitables de acceso a zonas criticas
     puntosCriticos = {
         {"Entrada",               TipoCeldaMapa::ENTRADA,              10, 2,  nodoId(10, 2)},
-        {"Estanteria Delicado",   TipoCeldaMapa::ESTANTERIA_DELICADO,  5,  14, nodoId(5, 14)},
+        {"Estanteria Delicado",   TipoCeldaMapa::ESTANTERIA_DELICADO,  3,  14, nodoId(3, 14)},
         {"Estanteria Pesado",     TipoCeldaMapa::ESTANTERIA_PESADO,    10, 16, nodoId(10, 16)},
         {"Estanteria Irregular",  TipoCeldaMapa::ESTANTERIA_IRREGULAR, 17, 12, nodoId(17, 12)},
         {"Est. Carga Delicado",   TipoCeldaMapa::CARGA_BATERIA,        19, 5,  nodoId(19, 5)},
@@ -294,7 +266,7 @@ int GrafoAlmacen::getNodoAccesoZona(const std::string& nombreZona) const {
 
 int GrafoAlmacen::getNodoAccesoCarril(int idCarril) const {
     switch (idCarril) {
-        case 1: return nodoId(5, 14);  // Estanteria Delicado
+        case 1: return nodoId(3, 14);  // Estanteria Delicado (pasillo central)
         case 2: return nodoId(10, 16); // Estanteria Pesado
         case 3: return nodoId(17, 12); // Estanteria Irregular
         default: return -1;
