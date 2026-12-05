@@ -1186,8 +1186,8 @@ int main() {
             const auto& flotaMapa = wes.getFlotaAMR();
             Color emeraldCol = GetColor(0x10B981FF);
 
-            // --- PANEL IZQUIERDO: PLANO 20x12 (30m x 18m) ---
-            DrawTextClean(fontBold, "PLANO OPERATIVO DEL ALMACEN (30m x 18m)",
+            // --- PANEL IZQUIERDO: PLANO 36x22 (54m x 33m) ---
+            DrawTextClean(fontBold, "PLANO OPERATIVO DEL ALMACEN (54m x 33m)",
                 { rLeft.x + 16 * scale, rLeft.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
             DrawTextClean(fontReg, "Haga clic izquierdo en cualquier pasillo para bloquear o habilitar el paso.",
                 { rLeft.x + 16 * scale, rLeft.y + 36 * scale }, fHelper, textSub);
@@ -1242,9 +1242,9 @@ int main() {
                         case TipoCeldaMapa::PASILLO:              colCel = GetColor(0x1B2230FF); break;
                         case TipoCeldaMapa::PASILLO_PRINCIPAL:    colCel = GetColor(0x253042FF); break;
                         case TipoCeldaMapa::ENTRADA:              colCel = GetColor(0x1565C0FF); break;
-                        case TipoCeldaMapa::ESTANTERIA_DELICADO:  colCel = GetColor(0x00ACC1FF); break;
-                        case TipoCeldaMapa::ESTANTERIA_PESADO:    colCel = GetColor(0xFB8C00FF); break;
-                        case TipoCeldaMapa::ESTANTERIA_IRREGULAR: colCel = GetColor(0x9C27B0FF); break;
+                        case TipoCeldaMapa::ESTANTERIA_DELICADO:  colCel = GetColor(0x112534FF); break;
+                        case TipoCeldaMapa::ESTANTERIA_PESADO:    colCel = GetColor(0x2A1D12FF); break;
+                        case TipoCeldaMapa::ESTANTERIA_IRREGULAR: colCel = GetColor(0x25142CFF); break;
                         case TipoCeldaMapa::CARGA_BATERIA:        colCel = GetColor(0xFDD835FF); break;
                         case TipoCeldaMapa::MUELLE_NORTE:         colCel = GetColor(0x26A69AFF); break;
                         case TipoCeldaMapa::MUELLE_CENTRO:        colCel = GetColor(0x42A5F5FF); break;
@@ -1271,6 +1271,63 @@ int main() {
                 }
             }
 
+            // Modulos fisicos de estanterias en el plano (1x1 azul, 2x1 naranja, 2x2 morado) con 3 pisos y enrojecimiento
+            {
+                auto lerpColMapa = [](Color a, Color b, float t) -> Color {
+                    t = std::clamp(t, 0.0f, 1.0f);
+                    return Color{
+                        static_cast<unsigned char>(a.r + (b.r - a.r) * t),
+                        static_cast<unsigned char>(a.g + (b.g - a.g) * t),
+                        static_cast<unsigned char>(a.b + (b.b - a.b) * t),
+                        255
+                    };
+                };
+                auto drawSlotModulo = [&](int f0, int c0, int wTiles, int hTiles, int slotIdx, int numSlots, int ocupRack, Color baseCol) {
+                    float padSlot = std::max(1.0f, cellSize * 0.07f);
+                    Rectangle rSlot = {
+                        gridX + static_cast<float>(c0) * cellSize + padSlot,
+                        gridY + static_cast<float>(f0) * cellSize + padSlot,
+                        static_cast<float>(wTiles) * cellSize - 2.0f * padSlot,
+                        static_cast<float>(hTiles) * cellSize - 2.0f * padSlot
+                    };
+                    int pisosOcup = 0;
+                    for (int p = 0; p < 3; p++) {
+                        if (p * numSlots + slotIdx < ocupRack) pisosOcup++;
+                    }
+                    DrawRectangleRec(rSlot, ColorAlpha(baseCol, 0.22f));
+                    if (pisosOcup > 0) {
+                        float frac = static_cast<float>(pisosOcup) / 3.0f;
+                        Color fillCol = (frac <= 0.5f)
+                            ? lerpColMapa(baseCol, GetColor(0xFF7043FF), frac * 1.4f)
+                            : lerpColMapa(GetColor(0xFF7043FF), GetColor(0xE53935FF), (frac - 0.5f) * 2.0f);
+                        float fillH = std::max(2.0f, rSlot.height * frac);
+                        DrawRectangleRec({ rSlot.x, rSlot.y + rSlot.height - fillH, rSlot.width, fillH }, fillCol);
+                    }
+                    DrawRectangleLinesEx(rSlot, 1.1f, ColorAlpha(baseCol, 0.85f));
+                };
+
+                const int ocupDel = manager.getCantidadEnCarril(1);
+                const int ocupPes = manager.getCantidadEnCarril(2);
+                const int ocupIrr = manager.getCantidadEnCarril(3);
+
+                // Delicado: 60 slots 1x1 (f=2..4, c=5..24)
+                for (int idx = 0; idx < 60; idx++) {
+                    drawSlotModulo(2 + (idx / 20), 5 + (idx % 20), 1, 1, idx, 60, ocupDel, GetColor(0x00ACC1FF));
+                }
+                // Pesado: 25 slots 2x1 (13 en f=8, 12 en f=9)
+                for (int idx = 0; idx < 25; idx++) {
+                    int f = (idx < 13) ? 8 : 9;
+                    int c0 = 5 + ((idx < 13) ? idx : (idx - 13)) * 2;
+                    drawSlotModulo(f, c0, 2, 1, idx, 25, ocupPes, GetColor(0xFB8C00FF));
+                }
+                // Irregular: 15 slots 2x2 (8 en f=13..14, 7 en f=15..16)
+                for (int idx = 0; idx < 15; idx++) {
+                    int f0 = (idx < 8) ? 13 : 15;
+                    int c0 = 5 + ((idx < 8) ? idx : (idx - 8)) * 2;
+                    drawSlotModulo(f0, c0, 2, 2, idx, 15, ocupIrr, GetColor(0x9C27B0FF));
+                }
+            }
+
             // Etiquetas nitidas por zona sobre el plano
             auto drawZoneLabel = [&](int fMin, int fMax, int cMin, int cMax, const char* lbl, Color tCol) {
                 Rectangle rZ = {
@@ -1280,7 +1337,7 @@ int main() {
                     static_cast<float>(fMax - fMin + 1) * cellSize
                 };
                 DrawRectangleLinesEx(rZ, 2.0f, ColorAlpha(WHITE, 0.45f));
-                float fs = std::max(10.5f * scale, std::min(15.5f * scale, cellSize * 0.38f));
+                float fs = std::max(10.0f * scale, std::min(14.5f * scale, cellSize * 0.55f));
                 Vector2 ts = MeasureTextEx(fontBold, lbl, fs, 1.0f);
                 if (ts.x > rZ.width - 4.0f) {
                     fs = fs * ((rZ.width - 4.0f) / ts.x);
@@ -1290,45 +1347,59 @@ int main() {
                     { rZ.x + (rZ.width - ts.x) * 0.5f, rZ.y + (rZ.height - ts.y) * 0.5f }, fs, tCol);
             };
 
+            auto drawRackBadge = [&](int fTop, int cMin, const char* lbl, Color accentCol) {
+                float fs = std::max(9.5f * scale, std::min(12.5f * scale, cellSize * 0.46f));
+                Vector2 ts = MeasureTextEx(fontBold, lbl, fs, 0.8f);
+                Rectangle rB = {
+                    gridX + static_cast<float>(cMin) * cellSize + 2.0f,
+                    gridY + static_cast<float>(fTop) * cellSize - ts.y - 4.0f,
+                    ts.x + 12.0f,
+                    ts.y + 3.0f
+                };
+                DrawRectangleRounded(rB, 0.3f, 4, ColorAlpha(headerBg, 0.92f));
+                DrawRectangleRoundedLinesEx(rB, 0.3f, 4, 1.2f, accentCol);
+                DrawTextClean(fontBold, lbl, { rB.x + 6.0f, rB.y + 1.5f }, fs, accentCol);
+            };
+
             auto drawChargingStationLabel = [&](int cMin, int cMax, const char* tipoLbl, Color accentCol) {
                 Rectangle rZ = {
                     gridX + static_cast<float>(cMin) * cellSize,
-                    gridY + 11.0f * cellSize,
+                    gridY + 20.0f * cellSize,
                     static_cast<float>(cMax - cMin + 1) * cellSize,
-                    cellSize
+                    2.0f * cellSize
                 };
-                DrawRectangleRec({ rZ.x + 1.0f, rZ.y + 1.0f, rZ.width - 2.0f, std::max(4.0f, cellSize * 0.16f) }, accentCol);
+                DrawRectangleRec({ rZ.x + 1.0f, rZ.y + 1.0f, rZ.width - 2.0f, std::max(5.0f, cellSize * 0.24f) }, accentCol);
                 DrawRectangleLinesEx(rZ, 2.0f, ColorAlpha(WHITE, 0.55f));
-                float fsTop = std::max(8.5f * scale, std::min(11.0f * scale, cellSize * 0.27f));
-                float fsSub = std::max(8.5f * scale, std::min(11.5f * scale, cellSize * 0.28f));
+                float fsTop = std::max(8.5f * scale, std::min(11.5f * scale, cellSize * 0.42f));
+                float fsSub = std::max(8.5f * scale, std::min(12.0f * scale, cellSize * 0.44f));
                 Vector2 ts1 = MeasureTextEx(fontBold, "EST. CARGA", fsTop, 0.8f);
-                if (ts1.x > rZ.width - 4.0f) {
-                    fsTop *= (rZ.width - 4.0f) / ts1.x;
+                if (ts1.x > rZ.width - 6.0f) {
+                    fsTop *= (rZ.width - 6.0f) / ts1.x;
                     ts1 = MeasureTextEx(fontBold, "EST. CARGA", fsTop, 0.8f);
                 }
                 Vector2 ts2 = MeasureTextEx(fontBold, tipoLbl, fsSub, 0.8f);
-                if (ts2.x > rZ.width - 4.0f) {
-                    fsSub *= (rZ.width - 4.0f) / ts2.x;
+                if (ts2.x > rZ.width - 6.0f) {
+                    fsSub *= (rZ.width - 6.0f) / ts2.x;
                     ts2 = MeasureTextEx(fontBold, tipoLbl, fsSub, 0.8f);
                 }
-                float topY = rZ.y + std::max(4.0f, cellSize * 0.18f);
+                float topY = rZ.y + (rZ.height - (ts1.y + ts2.y + 2.0f)) * 0.5f + cellSize * 0.08f;
                 DrawTextClean(fontBold, "EST. CARGA",
                     { rZ.x + (rZ.width - ts1.x) * 0.5f, topY }, fsTop, BLACK);
                 DrawTextClean(fontBold, tipoLbl,
-                    { rZ.x + (rZ.width - ts2.x) * 0.5f, topY + ts1.y + 1.0f }, fsSub, BLACK);
+                    { rZ.x + (rZ.width - ts2.x) * 0.5f, topY + ts1.y + 2.0f }, fsSub, BLACK);
             };
 
-            drawZoneLabel(4, 7, 0, 1, "ENTRADA", WHITE);
-            drawZoneLabel(1, 3, 5, 12, "DELICADO", WHITE);
-            drawZoneLabel(5, 6, 5, 11, "PESADO", WHITE);
-            drawZoneLabel(8, 9, 5, 10, "IRREGULAR", WHITE);
-            drawChargingStationLabel(2, 3, "DELICADO", GetColor(0x00ACC1FF));
-            drawChargingStationLabel(6, 7, "PESADO", GetColor(0xFB8C00FF));
-            drawChargingStationLabel(10, 11, "IRREGULAR", GetColor(0x9C27B0FF));
-            drawChargingStationLabel(14, 15, "EXPERTO", GetColor(0xF57F17FF));
-            drawZoneLabel(1, 2, 18, 19, "NORTE", WHITE);
-            drawZoneLabel(5, 6, 18, 19, "CENTRO", WHITE);
-            drawZoneLabel(9, 10, 18, 19, "SUR", WHITE);
+            drawZoneLabel(7, 14, 0, 1, "ENTRADA", WHITE);
+            drawRackBadge(2, 5, "DELICADO (1x1 - 180)", GetColor(0x00ACC1FF));
+            drawRackBadge(8, 5, "PESADO (2x1 - 75)", GetColor(0xFB8C00FF));
+            drawRackBadge(13, 5, "IRREGULAR (2x2 - 45)", GetColor(0x9C27B0FF));
+            drawChargingStationLabel(4, 6, "DELICADO", GetColor(0x00ACC1FF));
+            drawChargingStationLabel(11, 13, "PESADO", GetColor(0xFB8C00FF));
+            drawChargingStationLabel(18, 20, "IRREGULAR", GetColor(0x9C27B0FF));
+            drawChargingStationLabel(25, 27, "EXPERTO", GetColor(0xF57F17FF));
+            drawZoneLabel(2, 4, 34, 35, "NORTE", WHITE);
+            drawZoneLabel(9, 11, 34, 35, "CENTRO", WHITE);
+            drawZoneLabel(16, 18, 34, 35, "SUR", WHITE);
 
             // Overlay del grafo exclusivamente en Modo Debug (Ctrl + D)
             if (modoDebug) {

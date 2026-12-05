@@ -336,16 +336,16 @@ void testRetencionRackMonticuloYPasoDebug() {
 
 void testGrafoAStarDijkstraPenalizacionYBloqueo() {
     GrafoAlmacen grafo;
-    EXPECT_EQ(GrafoAlmacen::FILAS, 12);
-    EXPECT_EQ(GrafoAlmacen::COLUMNAS, 20);
-    EXPECT_EQ(GrafoAlmacen::TOTAL_NODOS, 240);
+    EXPECT_EQ(GrafoAlmacen::FILAS, 22);
+    EXPECT_EQ(GrafoAlmacen::COLUMNAS, 36);
+    EXPECT_EQ(GrafoAlmacen::TOTAL_NODOS, 792);
 
     const int nodoEntrada = grafo.getNodoAccesoZona("Entrada");
     const int nodoDelicado = grafo.getNodoAccesoCarril(1);
     const int nodoMuelleNorte = grafo.getNodoAccesoMuelle(1);
-    EXPECT_EQ(nodoEntrada, GrafoAlmacen::nodoId(5, 2));
-    EXPECT_EQ(nodoDelicado, GrafoAlmacen::nodoId(4, 8));
-    EXPECT_EQ(nodoMuelleNorte, GrafoAlmacen::nodoId(1, 17));
+    EXPECT_EQ(nodoEntrada, GrafoAlmacen::nodoId(10, 2));
+    EXPECT_EQ(nodoDelicado, GrafoAlmacen::nodoId(5, 14));
+    EXPECT_EQ(nodoMuelleNorte, GrafoAlmacen::nodoId(2, 33));
 
     // A* vs Dijkstra producen la misma longitud minima en metros
     const auto rutaAStar = grafo.calcularRutaOptima(nodoEntrada, nodoDelicado, {}, true);
@@ -357,14 +357,14 @@ void testGrafoAStarDijkstraPenalizacionYBloqueo() {
                 grafo.calcularLongitudRutaMetros(rutaDijkstra), 1e-4f);
 
     // Bloqueo en zona fisica no pasillo es rechazado
-    EXPECT_FALSE(grafo.alternarBloqueoPasillo(5, 0)); // ENTRADA
-    EXPECT_FALSE(grafo.alternarBloqueoPasillo(1, 5)); // ESTANTERIA_DELICADO
+    EXPECT_FALSE(grafo.alternarBloqueoPasillo(10, 0)); // ENTRADA
+    EXPECT_FALSE(grafo.alternarBloqueoPasillo(2, 5));  // ESTANTERIA_DELICADO
     EXPECT_FALSE(grafo.alternarBloqueoPasillo(-1, 0));
 
     // Bloqueo dinamico sobre celda intermedia de la ruta obliga a recalcular desvio
     const float distBase = grafo.calcularLongitudRutaMetros(rutaAStar);
-    const int nodoBloqueo = GrafoAlmacen::nodoId(4, 5);
-    EXPECT_TRUE(grafo.alternarBloqueoPasillo(4, 5));
+    const int nodoBloqueo = GrafoAlmacen::nodoId(5, 8);
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(5, 8));
     const auto rutaDesvio = grafo.calcularRutaOptima(nodoEntrada, nodoDelicado, {}, true);
     EXPECT_FALSE(rutaDesvio.empty());
     EXPECT_TRUE(std::find(rutaDesvio.begin(), rutaDesvio.end(), nodoBloqueo) == rutaDesvio.end());
@@ -374,23 +374,21 @@ void testGrafoAStarDijkstraPenalizacionYBloqueo() {
     EXPECT_EQ(grafo.contarBloqueos(), 0);
 
     // Penalizacion dinamica +4.5f por nodo ocupado por otro robot:
-    // De (5,3) a (4,4): ruta directa por (4,3) cuesta 3.0m; con (4,3) ocupado (3.0 + 4.5 = 7.5m)
-    // prefiere desviarse por (5,4) con costo 4.2m.
-    const int origen = GrafoAlmacen::nodoId(5, 3);
-    const int destino = GrafoAlmacen::nodoId(4, 4);
-    const int nodoOcupado = GrafoAlmacen::nodoId(4, 3);
+    const int origen = GrafoAlmacen::nodoId(10, 3);
+    const int destino = GrafoAlmacen::nodoId(9, 4);
+    const int nodoOcupado = GrafoAlmacen::nodoId(9, 3);
     const auto rutaSinOcupado = grafo.calcularRutaOptima(origen, destino, {}, true);
     EXPECT_TRUE(std::find(rutaSinOcupado.begin(), rutaSinOcupado.end(), nodoOcupado) != rutaSinOcupado.end());
 
     const auto rutaConOcupado = grafo.calcularRutaOptima(origen, destino, {nodoOcupado}, true);
     EXPECT_FALSE(rutaConOcupado.empty());
     EXPECT_TRUE(std::find(rutaConOcupado.begin(), rutaConOcupado.end(), nodoOcupado) == rutaConOcupado.end());
-    EXPECT_NEAR(grafo.calcularLongitudRutaMetros(rutaConOcupado), 4.2f, 1e-4f);
+    EXPECT_NEAR(grafo.calcularLongitudRutaMetros(rutaConOcupado), 3.0f, 1e-4f);
 
     // Sellar destino (Muelle Norte) -> ruta vacia
-    EXPECT_TRUE(grafo.alternarBloqueoPasillo(0, 17));
-    EXPECT_TRUE(grafo.alternarBloqueoPasillo(1, 16));
-    EXPECT_TRUE(grafo.alternarBloqueoPasillo(2, 17));
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(1, 33));
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(2, 32));
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(3, 33));
     EXPECT_TRUE(grafo.calcularRutaOptima(nodoEntrada, nodoMuelleNorte, {}, true).empty());
 }
 
@@ -444,9 +442,9 @@ void testUnionFindConectividadYKruskalMST() {
     EXPECT_NEAR(mstAbierto.pesoTotalMetros, sumaAristas, 1e-3f);
 
     // Aislar Muelle Norte cerrando sus 3 pasillos adyacentes
-    EXPECT_TRUE(grafo.alternarBloqueoPasillo(0, 17));
-    EXPECT_TRUE(grafo.alternarBloqueoPasillo(1, 16));
-    EXPECT_TRUE(grafo.alternarBloqueoPasillo(2, 17));
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(1, 33));
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(2, 32));
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(3, 33));
 
     const auto connAislado = grafo.evaluarConectividad();
     EXPECT_FALSE(connAislado.todoConectado);
@@ -479,15 +477,15 @@ void testWESNavegacionBateriaYEStop() {
     EXPECT_TRUE(wes.getConectividadMapa().todoConectado);
     EXPECT_TRUE(wes.getRedMinimaMapa().arbolCompleto);
 
-    // Celda ocupada por AMR-1 en spawn (4,3) no puede bloquearse
-    EXPECT_FALSE(wes.alternarBloqueoCelda(4, 3));
+    // Celda ocupada por AMR-1 en spawn (5,3) no puede bloquearse
+    EXPECT_FALSE(wes.alternarBloqueoCelda(5, 3));
     EXPECT_FALSE(wes.getLogNotificaciones().empty());
     EXPECT_EQ(wes.getLogNotificaciones().front().nivel, std::string("WARN"));
 
-    // Celda libre (4,4) si puede bloquearse y desbloquearse
-    EXPECT_TRUE(wes.alternarBloqueoCelda(4, 4));
+    // Celda libre (5,4) si puede bloquearse y desbloquearse
+    EXPECT_TRUE(wes.alternarBloqueoCelda(5, 4));
     EXPECT_EQ(wes.getGrafoAlmacen().contarBloqueos(), 1);
-    EXPECT_TRUE(wes.alternarBloqueoCelda(4, 4));
+    EXPECT_TRUE(wes.alternarBloqueoCelda(5, 4));
     EXPECT_EQ(wes.getGrafoAlmacen().contarBloqueos(), 0);
 
     // Registrar y solicitar un pedido Delicado para poner en marcha a AMR-1
@@ -581,7 +579,7 @@ void testWESNavegacionBateriaYEStop() {
         EXPECT_TRUE(bot.estado != EstadoAMR::RECARGANDO);
     }
 
-    EXPECT_TRUE(wes.alternarBloqueoCelda(4, 5));
+    EXPECT_TRUE(wes.alternarBloqueoCelda(5, 5));
     wes.setParadaEmergencia(true);
     wes.reiniciarEstadoWES();
     EXPECT_FALSE(wes.estaEnParadaEmergencia());
