@@ -1351,6 +1351,68 @@ int main() {
                     int c0 = 5 + ((idx < 8) ? idx : (idx - 8)) * 2;
                     drawSlotModulo(f0, c0, 2, 2, idx, 15, ocupIrr, GetColor(0x9C27B0FF));
                 }
+
+                // 3 Cintas dedicadas desde Entrada hacia cada categoria (Delicado, Pesado, Irregular)
+                auto drawCintaMapa = [&](const std::vector<Vector2>& pts, Color colCinta, int cantEnCinta) {
+                    float wCinta = std::max(6.0f, cellSize * 0.42f);
+                    for (size_t i = 0; i + 1 < pts.size(); i++) {
+                        DrawLineEx(pts[i], pts[i + 1], wCinta + 2.0f, ColorAlpha(colCinta, 0.85f));
+                        DrawLineEx(pts[i], pts[i + 1], wCinta - 2.0f, ColorAlpha(headerBg, 0.90f));
+                    }
+                    // Rodillos / flechas animadas de direccion
+                    float fase = std::fmod(static_cast<float>(GetTime()) * 18.0f, 12.0f);
+                    for (size_t i = 0; i + 1 < pts.size(); i++) {
+                        Vector2 a = pts[i];
+                        Vector2 b = pts[i + 1];
+                        float dx = b.x - a.x;
+                        float dy = b.y - a.y;
+                        float len = std::sqrt(dx * dx + dy * dy);
+                        if (len < 4.0f) continue;
+                        float ux = dx / len;
+                        float uy = dy / len;
+                        for (float d = fase; d < len - 4.0f; d += 12.0f) {
+                            Vector2 p = { a.x + ux * d, a.y + uy * d };
+                            DrawCircleV(p, std::max(1.5f, wCinta * 0.18f), ColorAlpha(colCinta, 0.70f));
+                        }
+                    }
+                    // Paquetes vivos en la cinta (hasta 4 puntos visibles)
+                    int mostrar = std::min(cantEnCinta, 4);
+                    if (mostrar > 0 && pts.size() >= 2) {
+                        Vector2 pIni = pts.front();
+                        Vector2 pFin = pts.back();
+                        for (int m = 0; m < mostrar; m++) {
+                            float t = 0.2f + 0.2f * static_cast<float>(m);
+                            Vector2 pk = { pIni.x + (pFin.x - pIni.x) * t, pIni.y + (pFin.y - pIni.y) * t };
+                            float rPk = std::max(3.0f, cellSize * 0.16f);
+                            DrawRectangleRec({ pk.x - rPk, pk.y - rPk, rPk * 2.0f, rPk * 2.0f }, colCinta);
+                            DrawRectangleLinesEx({ pk.x - rPk, pk.y - rPk, rPk * 2.0f, rPk * 2.0f }, 1.0f, WHITE);
+                        }
+                    }
+                };
+
+                const int cDel = static_cast<int>(manager.getCintaCategoriaVector(1).size());
+                const int cPes = static_cast<int>(manager.getCintaCategoriaVector(2).size());
+                const int cIrr = static_cast<int>(manager.getCintaCategoriaVector(3).size());
+
+                // Cinta Delicado (cian): sale de Entrada (7, 2) sube en angulo recto a (4, 2.4) y entra a Delicado (4, 5)
+                drawCintaMapa({
+                    { gridX + 2.0f * cellSize, gridY + 7.5f * cellSize },
+                    { gridX + 2.4f * cellSize, gridY + 7.5f * cellSize },
+                    { gridX + 2.4f * cellSize, gridY + 4.5f * cellSize },
+                    { gridX + 5.0f * cellSize, gridY + 4.5f * cellSize }
+                }, GetColor(0x00ACC1FF), cDel);
+
+                // Cinta Pesado (naranja): sale de Entrada (8, 2) directo a Pesado (8, 5)
+                drawCintaMapa({
+                    { gridX + 2.0f * cellSize, gridY + 8.5f * cellSize },
+                    { gridX + 5.0f * cellSize, gridY + 8.5f * cellSize }
+                }, GetColor(0xFB8C00FF), cPes);
+
+                // Cinta Irregular (morado): sale de Entrada (13, 2) directo a Irregular (13, 5)
+                drawCintaMapa({
+                    { gridX + 2.0f * cellSize, gridY + 13.5f * cellSize },
+                    { gridX + 5.0f * cellSize, gridY + 13.5f * cellSize }
+                }, GetColor(0x9C27B0FF), cIrr);
             }
 
             // Etiquetas nitidas por zona sobre el plano
