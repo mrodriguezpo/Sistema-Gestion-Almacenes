@@ -1390,9 +1390,6 @@ int main() {
             };
 
             drawZoneLabel(7, 14, 0, 1, "ENTRADA", WHITE);
-            drawRackBadge(2, 5, "DELICADO (1x1 - 180)", GetColor(0x00ACC1FF));
-            drawRackBadge(8, 5, "PESADO (2x1 - 75)", GetColor(0xFB8C00FF));
-            drawRackBadge(13, 5, "IRREGULAR (2x2 - 45)", GetColor(0x9C27B0FF));
             drawChargingStationLabel(4, 6, "DELICADO", GetColor(0x00ACC1FF));
             drawChargingStationLabel(11, 13, "PESADO", GetColor(0xFB8C00FF));
             drawChargingStationLabel(18, 20, "IRREGULAR", GetColor(0x9C27B0FF));

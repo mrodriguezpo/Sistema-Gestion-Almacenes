@@ -66,7 +66,6 @@ void GrafoAlmacen::inicializarMapaBase() {
         gridBase[18][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
         gridBase[19][c] = TipoCeldaMapa::PASILLO_PRINCIPAL;
     }
-    gridBase[19][2] = TipoCeldaMapa::PASILLO_PRINCIPAL;
 
     // Conexiones directas de los pasillos principales con las salidas de carga (Muelles N/C/S)
     for (int f = 2; f <= 3; ++f) {
