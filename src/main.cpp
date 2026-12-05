@@ -213,8 +213,8 @@ int main() {
     std::string msgEntrada = "";
     Color colMsgEntrada = GREEN;
 
-    // Estado de Almacen (0: Columnas 3 Pisos, 1..3: Piso 1..3, 4: Completa 180/75/45)
-    int vistaAlmacen = 0;
+    // Estado de Almacen (0: Columnas 3 Pisos, 1..3: Piso 1..3, 4: Completa 180/75/45 por defecto)
+    int vistaAlmacen = 4;
 
     // Estado de Salida
     std::string msgSalida = "";
@@ -761,7 +761,7 @@ int main() {
             Rectangle rEstBox = { pad, lowerY, racksW, lowerH };
             DrawRectangleRounded(rEstBox, 0.02f, 6, panelBg);
             DrawRectangleRoundedLines(rEstBox, 0.02f, 6, borderCol);
-            DrawTextClean(fontBold, "ESTADO DE LAS 3 ESTANTERIAS DEL ALMACEN", { rEstBox.x + 16 * scale, rEstBox.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
+            DrawTextClean(fontBold, "ESTANTERIAS DEL ALMACEN", { rEstBox.x + 16 * scale, rEstBox.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
 
             const char* lblsVistaAlm[5] = {
                 "Vista: Pisos (Columnas)",
@@ -771,9 +771,9 @@ int main() {
                 "Vista: Completa (180/75/45)"
             };
             Rectangle rBtnVistaAlm = {
-                rEstBox.x + racksW - 220 * scale,
+                rEstBox.x + racksW - 216 * scale,
                 rEstBox.y + 8 * scale,
-                204 * scale,
+                200 * scale,
                 28 * scale
             };
             if (DrawBtn(fontBold, rBtnVistaAlm, lblsVistaAlm[vistaAlmacen],
