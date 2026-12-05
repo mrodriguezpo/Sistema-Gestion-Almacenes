@@ -1690,8 +1690,17 @@ int main() {
 
             ry += metH + 10 * scale;
 
+            if (robotsEnRuta == 0 && !wes.estaEnParadaEmergencia()) {
+                DrawTextClean(fontReg,
+                    manager.getCantidadEnRack() > 0
+                        ? "Flota en espera: solicite piezas en [F3] Salida."
+                        : "Flota en espera: ingrese y solicite piezas.",
+                    { rx + 4 * scale, ry }, 11.5f * scale, amberCol);
+                ry += 18 * scale;
+            }
+
             // 3) Botones de Control Operativo
-            float btnH = 38.0f * scale;
+            float btnH = 36.0f * scale;
             if (DrawBtn(fontBold, { rx, ry, rw, btnH },
                 mostrarRedMinima ? "Ocultar Red Minima" : "Mostrar Red Minima",
                 mostrarRedMinima ? emeraldCol : cardBg, mostrarRedMinima ? WHITE : emeraldCol,
@@ -1712,7 +1721,39 @@ int main() {
                 estopOn ? greenCol : redCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
                 wes.setParadaEmergencia(!estopOn);
             }
-            ry += btnH + 14 * scale;
+            ry += btnH + 12 * scale;
+
+            if (modoDebug) {
+                if (DrawBtn(fontBold, { rx, ry, rw, btnH - 2 * scale }, "Despachar Demo (Debug)",
+                    blueCol, WHITE, WHITE, fHelper, mousePos) && !hayPopup) {
+                    if (wes.estaEnParadaEmergencia()) wes.setParadaEmergencia(false);
+                    if (wes.estaPausado()) wes.setPausado(false);
+                    if (manager.getCantidadEnRack() < 3) {
+                        wes.inyectarRafagaPedidos(5);
+                        for (int k = 0; k < 5; k++) manager.procesarAlmacenamiento(wes.getTiempoSimulado());
+                    }
+                    int despachados = 0;
+                    for (int c = 1; c <= 3; c++) {
+                        auto v = manager.getCarrilRackVector(c);
+                        for (const auto& pk : v) {
+                            if (!pk.solicitadoPorMensajero) {
+                                int linea = WarehouseManager::getLineaPorZona(pk.zonaDestino);
+                                if (wes.solicitarPaqueteRepartidor(pk.id, linea, 3)) {
+                                    despachados++;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (despachados == 0) {
+                        auto v = manager.getRackCompletoVector();
+                        if (!v.empty() && !v[0].solicitadoPorMensajero) {
+                            wes.solicitarPaqueteRepartidor(v[0].id, WarehouseManager::getLineaPorZona(v[0].zonaDestino), 3);
+                        }
+                    }
+                }
+                ry += btnH + 6 * scale;
+            }
 
             // 4) Leyenda Compacta (2 columnas x 4 filas para adaptarse sin solaparse)
             float legH = rRight.y + rRight.height - ry - 10 * scale;
