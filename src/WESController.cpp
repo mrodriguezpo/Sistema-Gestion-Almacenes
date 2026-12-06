@@ -114,7 +114,7 @@ void WESController::agregarRobotDinamico(const std::string& categoriaOpcional) {
     bot.estado = EstadoAMR::IDLE;
 
     static constexpr int spawnBase[4][2] = {
-        {19, 5}, {19, 12}, {19, 19}, {19, 26}
+        {19, 7}, {19, 15}, {19, 23}, {19, 31}
     };
     static constexpr int spawnExtra[5][2] = {
         {1, 3}, {3, 3}, {7, 3}, {12, 3}, {17, 3}
@@ -594,7 +594,9 @@ void WESController::recalcularRutasActivasPorBloqueo() {
     const std::vector<int> estaciones = mapaGrafo.getNodosEstacionesCarga();
 
     for (auto& r : flotaAMR) {
-        if (r.estado != EstadoAMR::RECOGIENDO_RACK &&
+        if (r.estado != EstadoAMR::YENDO_A_CINTA &&
+            r.estado != EstadoAMR::GUARDANDO_EN_RACK &&
+            r.estado != EstadoAMR::RECOGIENDO_RACK &&
             r.estado != EstadoAMR::LLEVANDO_A_SALIDA &&
             r.estado != EstadoAMR::YENDO_A_RECARGA) {
             continue;
@@ -625,9 +627,14 @@ void WESController::recalcularRutasActivasPorBloqueo() {
             continue;
         }
 
-        const int nodoDestino = (r.estado == EstadoAMR::RECOGIENDO_RACK)
-            ? mapaGrafo.getNodoAccesoCarril(r.carrilObjetivo)
-            : mapaGrafo.getNodoAccesoMuelle(r.idLineaDestino);
+        int nodoDestino = -1;
+        if (r.estado == EstadoAMR::YENDO_A_CINTA) {
+            nodoDestino = mapaGrafo.getNodoAccesoCinta(r.carrilObjetivo);
+        } else if (r.estado == EstadoAMR::GUARDANDO_EN_RACK || r.estado == EstadoAMR::RECOGIENDO_RACK) {
+            nodoDestino = mapaGrafo.getNodoAccesoCarril(r.carrilObjetivo);
+        } else {
+            nodoDestino = mapaGrafo.getNodoAccesoMuelle(r.idLineaDestino);
+        }
 
         std::vector<int> nuevaRuta = mapaGrafo.calcularRutaOptima(
             r.nodoActual, nodoDestino, obtenerNodosOcupadosPorOtros(r.id), true);
@@ -737,10 +744,49 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
     int entregados = 0;
 
     if (ejecutarFlujo) {
+        // Despachar robots disponibles hacia las cintas de entrada para recoger paquetes y guardarlos en estanterias
         if (manager.getCantidadEnRecepcion() > 0 && manager.getEspaciosLibresTotales() > 0) {
-            if (manager.procesarAlmacenamiento(metricas.tiempoSimuladoSeg)) {
-                almacenados++;
-                registrarEvento("INFO", "Repuesto guardado en estanteria.");
+            int enCintaPorCarril[4] = {
+                0,
+                static_cast<int>(manager.getCintaCategoriaVector(1).size()),
+                static_cast<int>(manager.getCintaCategoriaVector(2).size()),
+                static_cast<int>(manager.getCintaCategoriaVector(3).size())
+            };
+            for (const auto& bot : flotaAMR) {
+                if (bot.estado == EstadoAMR::YENDO_A_CINTA && bot.carrilObjetivo >= 1 && bot.carrilObjetivo <= 3) {
+                    enCintaPorCarril[bot.carrilObjetivo]--;
+                }
+            }
+
+            for (auto& bot : flotaAMR) {
+                if (bot.estado != EstadoAMR::IDLE || bot.alertaBateriaBaja) continue;
+                int carrilElegido = -1;
+                for (int c = 1; c <= 3; c++) {
+                    std::string nomCat = WarehouseManager::getNombreCategoriaCarril(c);
+                    if (enCintaPorCarril[c] > 0 && manager.getEspaciosLibresCarril(c) > 0 && bot.puedeAtender(nomCat)) {
+                        carrilElegido = c;
+                        break;
+                    }
+                }
+                if (carrilElegido == -1) continue;
+
+                const int nodoCinta = mapaGrafo.getNodoAccesoCinta(carrilElegido);
+                std::vector<int> rutaCinta = mapaGrafo.calcularRutaOptima(
+                    bot.nodoActual, nodoCinta, obtenerNodosOcupadosPorOtros(bot.id), true);
+                if (!rutaCinta.empty()) {
+                    enCintaPorCarril[carrilElegido]--;
+                    bot.estado = EstadoAMR::YENDO_A_CINTA;
+                    bot.carrilObjetivo = carrilElegido;
+                    bot.rutaNodos = std::move(rutaCinta);
+                    bot.indicePasoRuta = 0;
+                    bot.progresoSegmento = 0.0f;
+                    bot.posX = static_cast<float>(GrafoAlmacen::colDeNodo(bot.nodoActual));
+                    bot.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(bot.nodoActual));
+                    bot.bloqueadoSinRuta = false;
+                    bot.estacionCargaObjetivo = -1;
+                    registrarEvento("INFO", bot.nombre + " va a cinta " +
+                        WarehouseManager::getNombreCategoriaCarril(carrilElegido) + " por repuesto.");
+                }
             }
         }
 
@@ -771,7 +817,77 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
             }
         }
 
-        if (r.estado == EstadoAMR::RECOGIENDO_RACK) {
+        if (r.estado == EstadoAMR::YENDO_A_CINTA) {
+            if (r.bloqueadoSinRuta) {
+                continue;
+            }
+            r.bateria = std::max(0.0, r.bateria - ((r.perfil == PerfilAMR::EXPERTO) ? 0.20 : 0.35));
+            const float pasoSeg = (r.perfil == PerfilAMR::EXPERTO) ? 0.90f : 0.70f;
+
+            if (avanzarRobotEnRuta(r, pasoSeg)) {
+                Pedido recogido;
+                const std::string catCinta = WarehouseManager::getNombreCategoriaCarril(r.carrilObjetivo);
+                if (manager.extraerSiguienteDeCintaParaRobot(catCinta, false, recogido)) {
+                    recogido.robotAsignado = r.nombre;
+                    r.cargaPedido = recogido;
+                    r.idPedidoObjetivo = recogido.id;
+                    r.estado = EstadoAMR::GUARDANDO_EN_RACK;
+                    r.progresoTarea = 0.0;
+                    r.indicePasoRuta = 0;
+                    r.progresoSegmento = 0.0f;
+
+                    const int nodoRack = mapaGrafo.getNodoAccesoCarril(r.carrilObjetivo);
+                    std::vector<int> rutaRack = mapaGrafo.calcularRutaOptima(
+                        r.nodoActual, nodoRack, obtenerNodosOcupadosPorOtros(r.id), true);
+                    if (rutaRack.empty()) {
+                        r.rutaNodos.clear();
+                        r.bloqueadoSinRuta = true;
+                        registrarEvento("ALERT", r.nombre + " sin ruta hacia estanteria por bloqueo de pasillo.");
+                    } else {
+                        r.rutaNodos = std::move(rutaRack);
+                        r.bloqueadoSinRuta = false;
+                        registrarEvento("INFO", r.nombre + " recogio #" + std::to_string(recogido.id) + " de cinta -> estanteria.");
+                    }
+                } else {
+                    r.estado = EstadoAMR::IDLE;
+                    r.rutaNodos.clear();
+                    r.indicePasoRuta = 0;
+                    r.progresoSegmento = 0.0f;
+                    r.progresoTarea = 0.0;
+                }
+            }
+        }
+        else if (r.estado == EstadoAMR::GUARDANDO_EN_RACK) {
+            if (r.bloqueadoSinRuta) {
+                continue;
+            }
+            r.bateria = std::max(0.0, r.bateria - ((r.perfil == PerfilAMR::EXPERTO) ? 0.25 : 0.40));
+            const float pasoSeg = (r.perfil == PerfilAMR::EXPERTO) ? 0.85f : 0.65f;
+
+            if (avanzarRobotEnRuta(r, pasoSeg)) {
+                if (r.cargaPedido.has_value()) {
+                    Pedido pk = r.cargaPedido.value();
+                    if (manager.depositarPedidoEnRackDesdeRobot(pk, metricas.tiempoSimuladoSeg)) {
+                        almacenados++;
+                        registrarEvento("OK", r.nombre + " guardo #" + std::to_string(pk.id) + " en " + pk.categoria + ".");
+                    }
+                    r.cargaPedido.reset();
+                }
+                r.idPedidoObjetivo = -1;
+                r.estado = EstadoAMR::IDLE;
+                r.progresoTarea = 0.0;
+                r.rutaNodos.clear();
+                r.indicePasoRuta = 0;
+                r.progresoSegmento = 0.0f;
+                r.bloqueadoSinRuta = false;
+
+                if (r.bateria <= r.umbralBateriaCarga) {
+                    r.alertaBateriaBaja = true;
+                    iniciarRutaRecarga(r);
+                }
+            }
+        }
+        else if (r.estado == EstadoAMR::RECOGIENDO_RACK) {
             if (r.bloqueadoSinRuta) {
                 continue;
             }

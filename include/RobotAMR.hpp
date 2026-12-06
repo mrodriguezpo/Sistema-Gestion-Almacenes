@@ -11,6 +11,8 @@
 
 enum class EstadoAMR {
     IDLE,
+    YENDO_A_CINTA,
+    GUARDANDO_EN_RACK,
     RECOGIENDO_RACK,
     LLEVANDO_A_SALIDA,
     YENDO_A_RECARGA,
@@ -68,6 +70,8 @@ struct RobotAMR {
     const char* getEstadoTexto() const {
         switch (estado) {
             case EstadoAMR::IDLE: return "DISPONIBLE";
+            case EstadoAMR::YENDO_A_CINTA: return "A CINTA";
+            case EstadoAMR::GUARDANDO_EN_RACK: return "A ESTANTE";
             case EstadoAMR::RECOGIENDO_RACK: return "RECOGIENDO";
             case EstadoAMR::LLEVANDO_A_SALIDA: return "A SALIDA";
             case EstadoAMR::YENDO_A_RECARGA: return "A RECARGA";

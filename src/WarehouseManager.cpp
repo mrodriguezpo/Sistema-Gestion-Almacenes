@@ -261,6 +261,55 @@ bool WarehouseManager::registrarPedido(int id, const std::string& descripcion, i
     return true;
 }
 
+bool WarehouseManager::extraerSiguienteDeCintaParaRobot(const std::string& categoriaPermitida, bool esExperto, Pedido& salida) {
+    if (cintaRecepcion.estaVacia() || getEspaciosLibresTotales() <= 0) return false;
+
+    int n = cintaRecepcion.size();
+    bool encontrado = false;
+    for (int i = 0; i < n; i++) {
+        Pedido candidato = cintaRecepcion.dequeue();
+        int idCarril = getCarrilPorCategoria(candidato.categoria);
+        bool catOk = esExperto || (candidato.categoria == categoriaPermitida);
+        if (!encontrado && catOk && getEspaciosLibresCarril(idCarril) > 0) {
+            salida = candidato;
+            encontrado = true;
+        } else {
+            cintaRecepcion.enqueue(candidato);
+        }
+    }
+    if (encontrado) {
+        sincronizarCintasPorCategoria();
+    }
+    return encontrado;
+}
+
+bool WarehouseManager::depositarPedidoEnRackDesdeRobot(Pedido& p, double tiempoActual) {
+    int idCarril = getCarrilPorCategoria(p.categoria);
+    if (getEspaciosLibresCarril(idCarril) <= 0) {
+        cintaRecepcion.enqueue(p);
+        sincronizarCintasPorCategoria();
+        return false;
+    }
+
+    p.estado = "Almacenado";
+    p.tiempoIngresoRack = std::max(0.0, tiempoActual);
+
+    int idxCarril = idCarril - 1;
+    carrilesRack[idxCarril].enqueue(p);
+    historialUndo.push(p);
+
+    auto it = indiceCatalogo.find(p.id);
+    if (it != indiceCatalogo.end()) {
+        Pedido& item = catalogoGlobal[it->second];
+        item.estado = p.estado;
+        item.tiempoIngresoRack = p.tiempoIngresoRack;
+        item.robotAsignado = p.robotAsignado;
+    }
+
+    guardarEnCSV();
+    return true;
+}
+
 bool WarehouseManager::procesarAlmacenamiento(double tiempoActual) {
     if (cintaRecepcion.estaVacia()) return false;
     if (getEspaciosLibresTotales() <= 0) return false;

@@ -71,6 +71,8 @@ public:
                          const std::string& sector = "Sector A");
 
     bool procesarAlmacenamiento(double tiempoActual);
+    bool extraerSiguienteDeCintaParaRobot(const std::string& categoriaPermitida, bool esExperto, Pedido& salida);
+    bool depositarPedidoEnRackDesdeRobot(Pedido& p, double tiempoActual);
 
     bool despacharARobot(double tiempoActual, std::string& msgDetalle);
     int despacharPorLotes(int cantidad, double tiempoActual, std::string& msgDetalle);

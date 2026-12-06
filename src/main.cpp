@@ -1209,8 +1209,8 @@ int main() {
             const auto& flotaMapa = wes.getFlotaAMR();
             Color emeraldCol = GetColor(0x10B981FF);
 
-            // --- PANEL IZQUIERDO: PLANO 36x22 (54m x 33m) ---
-            DrawTextClean(fontBold, "PLANO OPERATIVO DEL ALMACEN (54m x 33m)",
+            // --- PANEL IZQUIERDO: PLANO 40x22 (60m x 33m) ---
+            DrawTextClean(fontBold, "PLANO OPERATIVO DEL ALMACEN (60m x 33m)",
                 { rLeft.x + 16 * scale, rLeft.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
             DrawTextClean(fontReg, "Haga clic izquierdo en cualquier pasillo para bloquear o habilitar el paso.",
                 { rLeft.x + 16 * scale, rLeft.y + 36 * scale }, fHelper, textSub);
@@ -1333,86 +1333,66 @@ int main() {
                 const int ocupPes = manager.getCantidadEnCarril(2);
                 const int ocupIrr = manager.getCantidadEnCarril(3);
 
-                // Delicado: 60 slots 1x1 (fila 2 + pasillo en fila 3 + filas 4..5)
+                // Delicado: 60 slots 1x1 (fila 2 + pasillo en fila 3 + filas 4..5, cols 9..28)
                 for (int idx = 0; idx < 60; idx++) {
                     int rowIdx = idx / 20;
                     int fDel = (rowIdx == 0) ? 2 : (rowIdx + 3);
-                    drawSlotModulo(fDel, 5 + (idx % 20), 1, 1, idx, 60, ocupDel, GetColor(0x00ACC1FF));
+                    drawSlotModulo(fDel, 9 + (idx % 20), 1, 1, idx, 60, ocupDel, GetColor(0x00ACC1FF));
                 }
-                // Pesado: 25 slots 2x1 (13 en f=8, 12 en f=9)
+                // Pesado: 25 slots 2x1 (13 en f=8, 12 en f=9, cols 9..34)
                 for (int idx = 0; idx < 25; idx++) {
                     int f = (idx < 13) ? 8 : 9;
-                    int c0 = 5 + ((idx < 13) ? idx : (idx - 13)) * 2;
+                    int c0 = 9 + ((idx < 13) ? idx : (idx - 13)) * 2;
                     drawSlotModulo(f, c0, 2, 1, idx, 25, ocupPes, GetColor(0xFB8C00FF));
                 }
-                // Irregular: 15 slots 2x2 (8 en f=13..14, 7 en f=15..16)
+                // Irregular: 15 slots 2x2 (8 en f=13..14, 7 en f=15..16, cols 9..24)
                 for (int idx = 0; idx < 15; idx++) {
                     int f0 = (idx < 8) ? 13 : 15;
-                    int c0 = 5 + ((idx < 8) ? idx : (idx - 8)) * 2;
+                    int c0 = 9 + ((idx < 8) ? idx : (idx - 8)) * 2;
                     drawSlotModulo(f0, c0, 2, 2, idx, 15, ocupIrr, GetColor(0x9C27B0FF));
                 }
 
-                // 3 Cintas dedicadas desde Entrada hacia cada categoria (Delicado, Pesado, Irregular)
-                auto drawCintaMapa = [&](const std::vector<Vector2>& pts, Color colCinta, int cantEnCinta) {
-                    float wCinta = std::max(6.0f, cellSize * 0.42f);
-                    for (size_t i = 0; i + 1 < pts.size(); i++) {
-                        DrawLineEx(pts[i], pts[i + 1], wCinta + 2.0f, ColorAlpha(colCinta, 0.85f));
-                        DrawLineEx(pts[i], pts[i + 1], wCinta - 2.0f, ColorAlpha(headerBg, 0.90f));
+                // 3 Cintas horizontales limpias desde Entrada (col 2) hasta punto de recogida AMR (col 6)
+                auto drawCintaHorizontal = [&](int filaCinta, Color colCinta, const char* lblCinta, int cantEnCinta) {
+                    float yC = gridY + (static_cast<float>(filaCinta) + 0.5f) * cellSize;
+                    float x0 = gridX + 2.0f * cellSize;
+                    float x1 = gridX + 5.8f * cellSize;
+                    float hC = std::max(8.0f, cellSize * 0.56f);
+                    Rectangle rBelt = { x0, yC - hC * 0.5f, x1 - x0, hC };
+                    DrawRectangleRounded(rBelt, 0.25f, 4, ColorAlpha(headerBg, 0.92f));
+                    DrawRectangleRoundedLinesEx(rBelt, 0.25f, 4, 1.5f, colCinta);
+
+                    // Rodillos animados horizontales
+                    float fase = std::fmod(static_cast<float>(GetTime()) * 20.0f, 10.0f);
+                    for (float dx = fase + 4.0f; dx < rBelt.width - 4.0f; dx += 10.0f) {
+                        DrawLineEx({ rBelt.x + dx, rBelt.y + 3.0f }, { rBelt.x + dx, rBelt.y + rBelt.height - 3.0f },
+                                   1.2f, ColorAlpha(colCinta, 0.45f));
                     }
-                    // Rodillos / flechas animadas de direccion
-                    float fase = std::fmod(static_cast<float>(GetTime()) * 18.0f, 12.0f);
-                    for (size_t i = 0; i + 1 < pts.size(); i++) {
-                        Vector2 a = pts[i];
-                        Vector2 b = pts[i + 1];
-                        float dx = b.x - a.x;
-                        float dy = b.y - a.y;
-                        float len = std::sqrt(dx * dx + dy * dy);
-                        if (len < 4.0f) continue;
-                        float ux = dx / len;
-                        float uy = dy / len;
-                        for (float d = fase; d < len - 4.0f; d += 12.0f) {
-                            Vector2 p = { a.x + ux * d, a.y + uy * d };
-                            DrawCircleV(p, std::max(1.5f, wCinta * 0.18f), ColorAlpha(colCinta, 0.70f));
-                        }
-                    }
-                    // Paquetes vivos en la cinta (hasta 4 puntos visibles)
+
+                    // Paquetes vivos sobre la cinta horizontal
                     int mostrar = std::min(cantEnCinta, 4);
-                    if (mostrar > 0 && pts.size() >= 2) {
-                        Vector2 pIni = pts.front();
-                        Vector2 pFin = pts.back();
-                        for (int m = 0; m < mostrar; m++) {
-                            float t = 0.2f + 0.2f * static_cast<float>(m);
-                            Vector2 pk = { pIni.x + (pFin.x - pIni.x) * t, pIni.y + (pFin.y - pIni.y) * t };
-                            float rPk = std::max(3.0f, cellSize * 0.16f);
-                            DrawRectangleRec({ pk.x - rPk, pk.y - rPk, rPk * 2.0f, rPk * 2.0f }, colCinta);
-                            DrawRectangleLinesEx({ pk.x - rPk, pk.y - rPk, rPk * 2.0f, rPk * 2.0f }, 1.0f, WHITE);
-                        }
+                    float pkSz = std::max(4.0f, hC * 0.58f);
+                    for (int m = 0; m < mostrar; m++) {
+                        float px = rBelt.x + rBelt.width - (static_cast<float>(m + 1) * (pkSz + 4.0f)) - 3.0f;
+                        if (px < rBelt.x + 3.0f) break;
+                        Rectangle rPk = { px, yC - pkSz * 0.5f, pkSz, pkSz };
+                        DrawRectangleRec(rPk, colCinta);
+                        DrawRectangleLinesEx(rPk, 1.0f, WHITE);
                     }
+
+                    // Punto de recogida del robot al final de la cinta
+                    DrawCircleV({ gridX + 6.0f * cellSize, yC }, std::max(3.0f, cellSize * 0.14f), colCinta);
+                    DrawTextClean(fontBold, lblCinta,
+                        { rBelt.x + 4.0f, rBelt.y - std::max(10.0f, cellSize * 0.34f) },
+                        std::max(8.5f * scale, cellSize * 0.30f), colCinta);
                 };
 
-                const int cDel = static_cast<int>(manager.getCintaCategoriaVector(1).size());
-                const int cPes = static_cast<int>(manager.getCintaCategoriaVector(2).size());
-                const int cIrr = static_cast<int>(manager.getCintaCategoriaVector(3).size());
-
-                // Cinta Delicado (cian): sale de Entrada (7, 2) sube en angulo recto a (4, 2.4) y entra a Delicado (4, 5)
-                drawCintaMapa({
-                    { gridX + 2.0f * cellSize, gridY + 7.5f * cellSize },
-                    { gridX + 2.4f * cellSize, gridY + 7.5f * cellSize },
-                    { gridX + 2.4f * cellSize, gridY + 4.5f * cellSize },
-                    { gridX + 5.0f * cellSize, gridY + 4.5f * cellSize }
-                }, GetColor(0x00ACC1FF), cDel);
-
-                // Cinta Pesado (naranja): sale de Entrada (8, 2) directo a Pesado (8, 5)
-                drawCintaMapa({
-                    { gridX + 2.0f * cellSize, gridY + 8.5f * cellSize },
-                    { gridX + 5.0f * cellSize, gridY + 8.5f * cellSize }
-                }, GetColor(0xFB8C00FF), cPes);
-
-                // Cinta Irregular (morado): sale de Entrada (13, 2) directo a Irregular (13, 5)
-                drawCintaMapa({
-                    { gridX + 2.0f * cellSize, gridY + 13.5f * cellSize },
-                    { gridX + 5.0f * cellSize, gridY + 13.5f * cellSize }
-                }, GetColor(0x9C27B0FF), cIrr);
+                drawCintaHorizontal(4,  GetColor(0x00ACC1FF), "CINTA DELICADO",
+                                    static_cast<int>(manager.getCintaCategoriaVector(1).size()));
+                drawCintaHorizontal(9,  GetColor(0xFB8C00FF), "CINTA PESADO",
+                                    static_cast<int>(manager.getCintaCategoriaVector(2).size()));
+                drawCintaHorizontal(14, GetColor(0x9C27B0FF), "CINTA IRREGULAR",
+                                    static_cast<int>(manager.getCintaCategoriaVector(3).size()));
             }
 
             // Etiquetas nitidas por zona sobre el plano
@@ -1477,13 +1457,13 @@ int main() {
             };
 
             drawZoneLabel(7, 14, 0, 1, "ENTRADA", WHITE);
-            drawChargingStationLabel(4, 6, "DELICADO", GetColor(0x00ACC1FF));
-            drawChargingStationLabel(11, 13, "PESADO", GetColor(0xFB8C00FF));
-            drawChargingStationLabel(18, 20, "IRREGULAR", GetColor(0x9C27B0FF));
-            drawChargingStationLabel(25, 27, "EXPERTO", GetColor(0xF57F17FF));
-            drawZoneLabel(2, 4, 34, 35, "NORTE", WHITE);
-            drawZoneLabel(9, 11, 34, 35, "CENTRO", WHITE);
-            drawZoneLabel(16, 18, 34, 35, "SUR", WHITE);
+            drawChargingStationLabel(6, 8, "DELICADO", GetColor(0x00ACC1FF));
+            drawChargingStationLabel(14, 16, "PESADO", GetColor(0xFB8C00FF));
+            drawChargingStationLabel(22, 24, "IRREGULAR", GetColor(0x9C27B0FF));
+            drawChargingStationLabel(30, 32, "EXPERTO", GetColor(0xF57F17FF));
+            drawZoneLabel(2, 4, 38, 39, "NORTE", WHITE);
+            drawZoneLabel(9, 11, 38, 39, "CENTRO", WHITE);
+            drawZoneLabel(16, 18, 38, 39, "SUR", WHITE);
 
             // Overlay del grafo exclusivamente en Modo Debug (Ctrl + D)
             if (modoDebug) {
@@ -1657,7 +1637,9 @@ int main() {
             int robotsBloqueados = 0;
             for (const auto& r : flotaMapa) {
                 if (!r.rutaNodos.empty() &&
-                    (r.estado == EstadoAMR::RECOGIENDO_RACK ||
+                    (r.estado == EstadoAMR::YENDO_A_CINTA ||
+                     r.estado == EstadoAMR::GUARDANDO_EN_RACK ||
+                     r.estado == EstadoAMR::RECOGIENDO_RACK ||
                      r.estado == EstadoAMR::LLEVANDO_A_SALIDA ||
                      r.estado == EstadoAMR::YENDO_A_RECARGA)) {
                     robotsEnRuta++;
