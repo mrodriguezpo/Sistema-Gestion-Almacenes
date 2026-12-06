@@ -51,7 +51,10 @@ struct RobotAMR {
     size_t indicePasoRuta = 0;          // Indice actual dentro de rutaNodos
     float progresoSegmento = 0.0f;      // Progreso [0..1] entre rutaNodos[i] y rutaNodos[i+1]
     bool bloqueadoSinRuta = false;      // True si un bloqueo dejo al robot sin ruta valida
-    int estacionCargaObjetivo = -1;     // Indice (0..1) de estacion de recarga asignada
+    int estacionCargaObjetivo = -1;     // Indice (0..3) de estacion de recarga asignada
+    int ticksEsperando = 0;             // Ticks consecutivos esperando por celda ocupada
+    int ticksCediendo = 0;              // Cuenta regresiva de maniobra para ceder paso
+    bool cediendoPaso = false;          // True mientras ejecuta maniobra de desvio/yield
 
     int paquetesEntregados = 0;
     int recargasRealizadas = 0;
@@ -59,6 +62,16 @@ struct RobotAMR {
 
     float getPosXMetros() const { return posX * 1.5f; }
     float getPosYMetros() const { return posY * 1.5f; }
+
+    int getTamanoHuella() const {
+        if (perfil == PerfilAMR::EXPERTO ||
+            categoriaAsignada == "Experto" ||
+            categoriaAsignada == "Pesado" ||
+            categoriaAsignada == "Irregular") {
+            return 2;
+        }
+        return 1;
+    }
 
     bool puedeAtender(const std::string& categoriaPedido) const {
         if (perfil == PerfilAMR::EXPERTO || categoriaAsignada == "Experto") {

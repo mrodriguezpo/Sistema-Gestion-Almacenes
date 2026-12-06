@@ -101,6 +101,9 @@ public:
     bool esNodoValido(int nodo) const;
     bool esTransitable(int fila, int col) const;
     bool esTransitableNodo(int nodo) const;
+    bool esHuellaTransitable(int fila, int col, int tamHuella = 1) const;
+    bool esHuellaTransitableNodo(int nodo, int tamHuella = 1) const;
+    static bool huellaCubreNodo(int nodoAncla, int tamHuella, int nodoObjetivo);
     bool esPasilloBloqueable(int fila, int col) const;
 
     bool alternarBloqueoPasillo(int fila, int col);
@@ -121,7 +124,9 @@ public:
         int nodoOrigen,
         int nodoDestino,
         const std::vector<int>& nodosOcupados = {},
-        bool usarHeuristicaAStar = true) const;
+        bool usarHeuristicaAStar = true,
+        int tamHuella = 1,
+        const std::vector<int>& nodosBloqueados = {}) const;
 
     float calcularLongitudRutaMetros(const std::vector<int>& ruta) const;
     ResultadoConectividad evaluarConectividad() const;

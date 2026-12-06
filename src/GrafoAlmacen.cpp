@@ -49,26 +49,26 @@ void GrafoAlmacen::inicializarMapaBase() {
 
     // 2. Zonas fisicas no transitables
     // Entrada (izquierda)
-    for (int f = 7; f <= 14; ++f) {
+    for (int f = 3; f <= 15; ++f) {
         for (int c = 0; c <= 1; ++c) {
             gridBase[f][c] = TipoCeldaMapa::ENTRADA;
         }
     }
 
-    // Estanteria Delicado: 60 columnas de 1x1 divididas con pasillo de picking en fila 3 (ninguna fila inaccesible)
-    // Fila 2 (20 cols) + pasillo fila 3 + Filas 4..5 (20x2 back-to-back = 40 cols) -> 60 x 3 pisos = 180 espacios
+    // Estanteria Delicado: 60 columnas de 1x1 divididas con pasillo de picking de 2 filas (filas 3..4)
+    // Fila 2 (20 cols) + pasillo filas 3..4 + Filas 5..6 (20x2 back-to-back = 40 cols) -> 60 x 3 pisos = 180 espacios
     for (int c = 9; c <= 28; ++c) {
         gridBase[2][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
-        gridBase[4][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
         gridBase[5][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
+        gridBase[6][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
     }
 
-    // Estanteria Pesado: 25 bloques de 2x1 (13 en fila 8 + 12 en fila 9) -> 75 espacios en 3 pisos
+    // Estanteria Pesado: 25 bloques de 2x1 (13 en fila 9 + 12 en fila 10) -> 75 espacios en 3 pisos
     for (int c = 9; c <= 34; ++c) {
-        gridBase[8][c] = TipoCeldaMapa::ESTANTERIA_PESADO;
+        gridBase[9][c] = TipoCeldaMapa::ESTANTERIA_PESADO;
     }
     for (int c = 9; c <= 32; ++c) {
-        gridBase[9][c] = TipoCeldaMapa::ESTANTERIA_PESADO;
+        gridBase[10][c] = TipoCeldaMapa::ESTANTERIA_PESADO;
     }
 
     // Estanteria Irregular: 15 bloques de 2x2 (8 arriba + 7 abajo) -> 45 espacios en 3 pisos
@@ -118,7 +118,7 @@ void GrafoAlmacen::inicializarMapaBase() {
     puntosCriticos = {
         {"Entrada",               TipoCeldaMapa::ENTRADA,              10, 2,  nodoId(10, 2)},
         {"Estanteria Delicado",   TipoCeldaMapa::ESTANTERIA_DELICADO,  3,  18, nodoId(3, 18)},
-        {"Estanteria Pesado",     TipoCeldaMapa::ESTANTERIA_PESADO,    10, 20, nodoId(10, 20)},
+        {"Estanteria Pesado",     TipoCeldaMapa::ESTANTERIA_PESADO,    11, 20, nodoId(11, 20)},
         {"Estanteria Irregular",  TipoCeldaMapa::ESTANTERIA_IRREGULAR, 17, 16, nodoId(17, 16)},
         {"Est. Carga Delicado",   TipoCeldaMapa::CARGA_BATERIA,        19, 7,  nodoId(19, 7)},
         {"Est. Carga Pesado",     TipoCeldaMapa::CARGA_BATERIA,        19, 15, nodoId(19, 15)},
@@ -185,6 +185,38 @@ bool GrafoAlmacen::esTransitableNodo(int nodo) const {
         return false;
     }
     return esTransitable(filaDeNodo(nodo), colDeNodo(nodo));
+}
+
+bool GrafoAlmacen::esHuellaTransitable(int fila, int col, int tamHuella) const {
+    if (tamHuella < 1) {
+        return false;
+    }
+    for (int df = 0; df < tamHuella; ++df) {
+        for (int dc = 0; dc < tamHuella; ++dc) {
+            if (!esTransitable(fila + df, col + dc)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool GrafoAlmacen::esHuellaTransitableNodo(int nodo, int tamHuella) const {
+    if (!esNodoValido(nodo)) {
+        return false;
+    }
+    return esHuellaTransitable(filaDeNodo(nodo), colDeNodo(nodo), tamHuella);
+}
+
+bool GrafoAlmacen::huellaCubreNodo(int nodoAncla, int tamHuella, int nodoObjetivo) {
+    if (tamHuella < 1 ||
+        nodoAncla < 0 || nodoAncla >= TOTAL_NODOS ||
+        nodoObjetivo < 0 || nodoObjetivo >= TOTAL_NODOS) {
+        return false;
+    }
+    const int df = filaDeNodo(nodoObjetivo) - filaDeNodo(nodoAncla);
+    const int dc = colDeNodo(nodoObjetivo) - colDeNodo(nodoAncla);
+    return df >= 0 && df < tamHuella && dc >= 0 && dc < tamHuella;
 }
 
 bool GrafoAlmacen::esPasilloBloqueable(int fila, int col) const {
@@ -271,7 +303,7 @@ int GrafoAlmacen::getNodoAccesoCinta(int idCarril) const {
 int GrafoAlmacen::getNodoAccesoCarril(int idCarril) const {
     switch (idCarril) {
         case 1: return nodoId(3, 18);  // Estanteria Delicado (pasillo central)
-        case 2: return nodoId(10, 20); // Estanteria Pesado
+        case 2: return nodoId(11, 20); // Estanteria Pesado
         case 3: return nodoId(17, 16); // Estanteria Irregular
         default: return -1;
     }
@@ -294,11 +326,13 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
     int nodoOrigen,
     int nodoDestino,
     const std::vector<int>& nodosOcupados,
-    bool usarHeuristicaAStar) const {
-    if (!esTransitableNodo(nodoOrigen) || !esTransitableNodo(nodoDestino)) {
+    bool usarHeuristicaAStar,
+    int tamHuella,
+    const std::vector<int>& nodosBloqueados) const {
+    if (!esHuellaTransitableNodo(nodoOrigen, tamHuella) || !esTransitableNodo(nodoDestino)) {
         return {};
     }
-    if (nodoOrigen == nodoDestino) {
+    if (huellaCubreNodo(nodoOrigen, tamHuella, nodoDestino)) {
         return {nodoOrigen};
     }
 
@@ -309,6 +343,29 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
         }
     }
 
+    bool bloqueado[TOTAL_NODOS]{};
+    for (int nodoBloq : nodosBloqueados) {
+        if (esNodoValido(nodoBloq)) {
+            bloqueado[nodoBloq] = true;
+        }
+    }
+
+    auto huellaIntersecta = [&](int nodoAncla, const bool mapa[TOTAL_NODOS]) -> bool {
+        if (tamHuella == 1) {
+            return mapa[nodoAncla];
+        }
+        const int f0 = filaDeNodo(nodoAncla);
+        const int c0 = colDeNodo(nodoAncla);
+        for (int df = 0; df < tamHuella; ++df) {
+            for (int dc = 0; dc < tamHuella; ++dc) {
+                if (mapa[nodoId(f0 + df, c0 + dc)]) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
     const int destFila = filaDeNodo(nodoDestino);
     const int destCol = colDeNodo(nodoDestino);
 
@@ -316,9 +373,20 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
         if (!usarHeuristicaAStar) {
             return 0.0f;
         }
-        const int df = std::abs(filaDeNodo(nodo) - destFila);
-        const int dc = std::abs(colDeNodo(nodo) - destCol);
-        return static_cast<float>(df + dc) * PESO_PASILLO_PRINCIPAL;
+        const int f = filaDeNodo(nodo);
+        const int c = colDeNodo(nodo);
+        if (tamHuella == 1) {
+            const int df = std::abs(f - destFila);
+            const int dc = std::abs(c - destCol);
+            return static_cast<float>(df + dc) * PESO_PASILLO_PRINCIPAL;
+        }
+        int minDf = std::numeric_limits<int>::max();
+        int minDc = std::numeric_limits<int>::max();
+        for (int offset = 0; offset < tamHuella; ++offset) {
+            minDf = std::min(minDf, std::abs(f - (destFila - offset)));
+            minDc = std::min(minDc, std::abs(c - (destCol - offset)));
+        }
+        return static_cast<float>(minDf + minDc) * PESO_PASILLO_PRINCIPAL;
     };
 
     constexpr float INF = std::numeric_limits<float>::infinity();
@@ -330,6 +398,7 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
     gScore[static_cast<size_t>(nodoOrigen)] = 0.0f;
     frontera.push({nodoOrigen, heuristica(nodoOrigen), 0.0f});
 
+    int nodoMetaAlcanzado = -1;
     while (!frontera.empty()) {
         const EstadoBusqueda actual = frontera.top();
         frontera.pop();
@@ -337,14 +406,21 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
         if (actual.g > gScore[static_cast<size_t>(actual.nodo)]) {
             continue;
         }
-        if (actual.nodo == nodoDestino) {
+        if (huellaCubreNodo(actual.nodo, tamHuella, nodoDestino)) {
+            nodoMetaAlcanzado = actual.nodo;
             break;
         }
 
         for (const AristaGrafo& arista : adyacencia[static_cast<size_t>(actual.nodo)]) {
             const int v = arista.destino;
+            if (tamHuella > 1 && !esHuellaTransitableNodo(v, tamHuella)) {
+                continue;
+            }
+            if (huellaIntersecta(v, bloqueado)) {
+                continue;
+            }
             float costoPaso = arista.pesoMetros;
-            if (v != nodoOrigen && ocupado[v]) {
+            if (v != nodoOrigen && huellaIntersecta(v, ocupado)) {
                 costoPaso += PENALIZACION_ROBOT_OCUPADO;
             }
             const float nuevoG = actual.g + costoPaso;
@@ -356,12 +432,12 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
         }
     }
 
-    if (padre[static_cast<size_t>(nodoDestino)] == -1) {
+    if (nodoMetaAlcanzado == -1) {
         return {};
     }
 
     std::vector<int> ruta;
-    for (int curr = nodoDestino; curr != -1; curr = padre[static_cast<size_t>(curr)]) {
+    for (int curr = nodoMetaAlcanzado; curr != -1; curr = padre[static_cast<size_t>(curr)]) {
         ruta.push_back(curr);
     }
     std::reverse(ruta.begin(), ruta.end());

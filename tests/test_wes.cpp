@@ -556,14 +556,16 @@ void testWESNavegacionBateriaYEStop() {
                 EXPECT_TRUE(bot.bateria <= bot.umbralBateriaCarga);
                 if (!bot.rutaNodos.empty()) {
                     const int destinoCarga = bot.rutaNodos.back();
-                    EXPECT_TRUE(std::find(estacionesCarga.begin(), estacionesCarga.end(), destinoCarga) !=
-                                estacionesCarga.end());
+                    EXPECT_TRUE(std::any_of(estacionesCarga.begin(), estacionesCarga.end(), [&](int est) {
+                        return GrafoAlmacen::huellaCubreNodo(destinoCarga, bot.getTamanoHuella(), est);
+                    }));
                 }
             }
             if (bot.estado == EstadoAMR::RECARGANDO) {
                 vioRecargando = true;
-                EXPECT_TRUE(std::find(estacionesCarga.begin(), estacionesCarga.end(), bot.nodoActual) !=
-                            estacionesCarga.end());
+                EXPECT_TRUE(std::any_of(estacionesCarga.begin(), estacionesCarga.end(), [&](int est) {
+                    return GrafoAlmacen::huellaCubreNodo(bot.nodoActual, bot.getTamanoHuella(), est);
+                }));
             }
         }
     }
@@ -589,6 +591,440 @@ void testWESNavegacionBateriaYEStop() {
     EXPECT_TRUE(wes.getConectividadMapa().todoConectado);
 }
 
+void testEntradaElongadaYDespejeMapa2x2() {
+    GrafoAlmacen grafo;
+
+    // 1. ENTRADA elongada en f = 3..15, c = 0..1 (no transitable y no bloqueable)
+    for (int f = 3; f <= 15; ++f) {
+        for (int c = 0; c <= 1; ++c) {
+            EXPECT_EQ(grafo.getCelda(f, c), TipoCeldaMapa::ENTRADA);
+            EXPECT_FALSE(grafo.esTransitable(f, c));
+            EXPECT_FALSE(grafo.esPasilloBloqueable(f, c));
+        }
+    }
+
+    // Pasillos 2x2 libres arriba (f = 0..2) y abajo (f = 16..19) de ENTRADA
+    EXPECT_TRUE(grafo.esHuellaTransitable(0, 0, 2));
+    EXPECT_TRUE(grafo.esHuellaTransitable(16, 0, 2));
+
+    // Celdas de las cintas horizontales (f = 4, 9, 14, c = 2..5) siguen transitables
+    const int filasCinta[3] = {4, 9, 14};
+    for (int f : filasCinta) {
+        for (int c = 2; c <= 5; ++c) {
+            EXPECT_TRUE(grafo.esTransitable(f, c));
+        }
+    }
+
+    // 2. Conectividad 100% y MST de Kruskal completo sobre los 11 puntos criticos
+    const auto conn = grafo.evaluarConectividad();
+    EXPECT_TRUE(conn.todoConectado);
+    EXPECT_NEAR(conn.porcentajeConectividad, 100.0f, 1e-4f);
+    EXPECT_EQ(conn.componentesConectados, 1);
+
+    const auto mst = grafo.calcularRedMinimaKruskal();
+    EXPECT_TRUE(mst.arbolCompleto);
+    EXPECT_EQ(mst.aristas.size(), static_cast<size_t>(10));
+    UnionFind ufMst(static_cast<int>(grafo.getPuntosCriticos().size()));
+    for (const auto& arista : mst.aristas) {
+        EXPECT_TRUE(arista.pesoMetros > 0.0f);
+        EXPECT_FALSE(arista.rutaNodos.empty());
+        EXPECT_TRUE(ufMst.unite(arista.indiceOrigen, arista.indiceDestino));
+    }
+    EXPECT_EQ(ufMst.contarComponentes(), 1);
+
+    // 3. Rutas 2x2 validas desde anclas de spawn hacia estanterias, cintas, muelles y cargadores
+    const std::vector<int> anclasSpawn2x2 = {
+        GrafoAlmacen::nodoId(18, 14),
+        GrafoAlmacen::nodoId(18, 22),
+        GrafoAlmacen::nodoId(18, 30),
+        GrafoAlmacen::nodoId(0, 3),
+        GrafoAlmacen::nodoId(6, 3),
+        GrafoAlmacen::nodoId(11, 3),
+        GrafoAlmacen::nodoId(17, 3),
+        GrafoAlmacen::nodoId(0, 29),
+        GrafoAlmacen::nodoId(7, 29),
+        GrafoAlmacen::nodoId(11, 25),
+        GrafoAlmacen::nodoId(17, 25)
+    };
+
+    std::vector<int> objetivos = {
+        grafo.getNodoAccesoCarril(1), // (3, 18)
+        grafo.getNodoAccesoCarril(2), // (11, 20)
+        grafo.getNodoAccesoCarril(3), // (17, 16)
+        grafo.getNodoAccesoCinta(1),  // (4, 6)
+        grafo.getNodoAccesoCinta(2),  // (9, 6)
+        grafo.getNodoAccesoCinta(3),  // (14, 6)
+        grafo.getNodoAccesoMuelle(1), // (2, 37)
+        grafo.getNodoAccesoMuelle(2), // (9, 37)
+        grafo.getNodoAccesoMuelle(3)  // (16, 37)
+    };
+    const auto estaciones = grafo.getNodosEstacionesCarga(); // (19, 7/15/23/31)
+    EXPECT_EQ(estaciones.size(), static_cast<size_t>(4));
+    objetivos.insert(objetivos.end(), estaciones.begin(), estaciones.end());
+
+    for (int origen : anclasSpawn2x2) {
+        EXPECT_TRUE(grafo.esHuellaTransitableNodo(origen, 2));
+        for (int destino : objetivos) {
+            const auto ruta2x2 = grafo.calcularRutaOptima(origen, destino, {}, true, 2);
+            EXPECT_FALSE(ruta2x2.empty());
+            EXPECT_EQ(ruta2x2.front(), origen);
+            EXPECT_TRUE(GrafoAlmacen::huellaCubreNodo(ruta2x2.back(), 2, destino));
+            for (int paso : ruta2x2) {
+                EXPECT_TRUE(grafo.esHuellaTransitableNodo(paso, 2));
+            }
+        }
+    }
+
+    // 4. Bloqueo de mantenimiento en pasillo fuerza desvio 2x2 sin invadir celda bloqueada
+    EXPECT_TRUE(grafo.alternarBloqueoPasillo(4, 12));
+    const int nodoBloqueado = GrafoAlmacen::nodoId(4, 12);
+    const auto rutaConBloqueo = grafo.calcularRutaOptima(
+        GrafoAlmacen::nodoId(3, 6), grafo.getNodoAccesoCarril(1), {}, true, 2);
+    EXPECT_FALSE(rutaConBloqueo.empty());
+    EXPECT_TRUE(GrafoAlmacen::huellaCubreNodo(rutaConBloqueo.back(), 2, grafo.getNodoAccesoCarril(1)));
+    for (int paso : rutaConBloqueo) {
+        EXPECT_TRUE(grafo.esHuellaTransitableNodo(paso, 2));
+        EXPECT_FALSE(GrafoAlmacen::huellaCubreNodo(paso, 2, nodoBloqueado));
+    }
+}
+
+std::vector<int> obtenerHuellaBarridaTest(const RobotAMR& r) {
+    std::vector<int> celdas;
+    const int s = r.getTamanoHuella();
+    auto agregar = [&](int anchor) {
+        const int f0 = GrafoAlmacen::filaDeNodo(anchor);
+        const int c0 = GrafoAlmacen::colDeNodo(anchor);
+        for (int df = 0; df < s; ++df) {
+            for (int dc = 0; dc < s; ++dc) {
+                const int n = GrafoAlmacen::nodoId(f0 + df, c0 + dc);
+                if (std::find(celdas.begin(), celdas.end(), n) == celdas.end()) {
+                    celdas.push_back(n);
+                }
+            }
+        }
+    };
+    agregar(r.nodoActual);
+    if (r.progresoSegmento > 0.0f && r.indicePasoRuta + 1 < r.rutaNodos.size()) {
+        agregar(r.rutaNodos[r.indicePasoRuta + 1]);
+    }
+    return celdas;
+}
+
+void verificarInvariantesFlotaPorTick(const WESController& wes) {
+    const auto& grafo = wes.getGrafoAlmacen();
+    const auto& flota = wes.getFlotaAMR();
+    std::vector<std::vector<int>> huellas(flota.size());
+
+    for (size_t i = 0; i < flota.size(); ++i) {
+        const auto& bot = flota[i];
+        const int s = bot.getTamanoHuella();
+        if (bot.categoriaAsignada == "Delicado" && bot.perfil == PerfilAMR::ESTANDAR) {
+            EXPECT_EQ(s, 1);
+        } else {
+            EXPECT_EQ(s, 2);
+        }
+
+        EXPECT_FALSE(bot.bloqueadoSinRuta);
+        EXPECT_TRUE(bot.posX >= -1e-4f);
+        EXPECT_TRUE(bot.posY >= -1e-4f);
+        EXPECT_TRUE(bot.posX + static_cast<float>(s) <= static_cast<float>(GrafoAlmacen::COLUMNAS) + 1e-4f);
+        EXPECT_TRUE(bot.posY + static_cast<float>(s) <= static_cast<float>(GrafoAlmacen::FILAS) + 1e-4f);
+
+        huellas[i] = obtenerHuellaBarridaTest(bot);
+        EXPECT_FALSE(huellas[i].empty());
+        for (int cell : huellas[i]) {
+            EXPECT_TRUE(grafo.esTransitableNodo(cell));
+        }
+    }
+
+    constexpr float kEps = 1e-4f;
+    for (size_t i = 0; i < flota.size(); ++i) {
+        const auto& a = flota[i];
+        const float sa = static_cast<float>(a.getTamanoHuella());
+        for (size_t j = i + 1; j < flota.size(); ++j) {
+            const auto& b = flota[j];
+            const float sb = static_cast<float>(b.getTamanoHuella());
+
+            for (int cA : huellas[i]) {
+                EXPECT_TRUE(std::find(huellas[j].begin(), huellas[j].end(), cA) == huellas[j].end());
+            }
+
+            const bool solapeX = (a.posX + kEps < b.posX + sb) && (b.posX + kEps < a.posX + sa);
+            const bool solapeY = (a.posY + kEps < b.posY + sb) && (b.posY + kEps < a.posY + sa);
+            EXPECT_FALSE(solapeX && solapeY);
+        }
+    }
+}
+
+void testSimulacionMultiRobotSinSolapamientoNiDeadlock() {
+    WarehouseManager mgr(3, 300, 3);
+    WESController wes(mgr);
+
+    // Flota de 8 robots cubriendo los 4 tipos (2x 1x1 Delicado, 6x 2x2 Pesado/Irregular/Experto)
+    wes.agregarRobotDinamico("Delicado");
+    wes.agregarRobotDinamico("Pesado");
+    wes.agregarRobotDinamico("Irregular");
+    wes.agregarRobotDinamico("Experto");
+    EXPECT_EQ(wes.getFlotaAMR().size(), static_cast<size_t>(8));
+    verificarInvariantesFlotaPorTick(wes);
+
+    struct OrdenSeed {
+        int id;
+        const char* desc;
+        const char* cat;
+        const char* zona;
+        int linea;
+        int prio;
+        bool prealmacenar;
+    };
+
+    const std::vector<OrdenSeed> ordenes = {
+        // 6 pedidos pre-almacenados en rack para salida inmediata
+        {801, "Faro LED Delantero",     "Delicado",  "Zona Norte",  1, 3, true},
+        {802, "Espejo Retrovisor",      "Delicado",  "Zona Centro", 2, 2, true},
+        {803, "Motor 2.0 Turbo",        "Pesado",    "Zona Sur",    3, 3, true},
+        {804, "Transmision Manual",     "Pesado",    "Zona Norte",  1, 2, true},
+        {805, "Parachoques Delantero",  "Irregular", "Zona Centro", 2, 3, true},
+        {806, "Capo Aluminio",          "Irregular", "Zona Sur",    3, 1, true},
+        // 6 pedidos en cinta de entrada (flujo de ingreso simultaneo -> luego salida)
+        {807, "Sensor ABS Rueda",       "Delicado",  "Zona Sur",    3, 2, false},
+        {808, "Parabrisas Laminado",    "Delicado",  "Zona Norte",  1, 3, false},
+        {809, "Bloque Motor V6",        "Pesado",    "Zona Centro", 2, 3, false},
+        {810, "Eje Trasero Reforzado",  "Pesado",    "Zona Sur",    3, 2, false},
+        {811, "Tubo Escape Completo",   "Irregular", "Zona Norte",  1, 3, false},
+        {812, "Puerta Lateral Derecha", "Irregular", "Zona Centro", 2, 2, false},
+        // 6 pedidos adicionales para sostener trafico cruzado y forzar recargas de bateria
+        {813, "Bujia Iridium",          "Delicado",  "Zona Centro", 2, 1, false},
+        {814, "Alternador 120A",        "Pesado",    "Zona Norte",  1, 2, false},
+        {815, "Defensa Trasera",        "Irregular", "Zona Sur",    3, 2, false},
+        {816, "Inyector Multipunto",    "Delicado",  "Zona Norte",  1, 3, true},
+        {817, "Diferencial Autobloc",   "Pesado",    "Zona Centro", 2, 3, true},
+        {818, "Radiador Aluminio",      "Irregular", "Zona Sur",    3, 3, true}
+    };
+
+    std::vector<int> pendientesSolicitud;
+    for (const auto& o : ordenes) {
+        EXPECT_TRUE(mgr.registrarPedido(o.id, o.desc, o.prio, o.cat, o.zona, "Sector A"));
+        if (o.prealmacenar) {
+            EXPECT_TRUE(mgr.procesarAlmacenamiento(0.0));
+            EXPECT_TRUE(wes.solicitarPaqueteRepartidor(o.id, o.linea, o.prio));
+        } else {
+            pendientesSolicitud.push_back(o.id);
+        }
+    }
+
+    auto solicitarPendientesEnRack = [&]() {
+        for (auto it = pendientesSolicitud.begin(); it != pendientesSolicitud.end();) {
+            const int id = *it;
+            auto ordIt = std::find_if(ordenes.begin(), ordenes.end(),
+                                      [id](const OrdenSeed& o) { return o.id == id; });
+            if (ordIt != ordenes.end() &&
+                wes.solicitarPaqueteRepartidor(id, ordIt->linea, ordIt->prio)) {
+                it = pendientesSolicitud.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    };
+
+    bool vioRecarga1x1 = false;
+    bool vioRecarga2x2 = false;
+    auto registrarObservacionesRecarga = [&]() {
+        for (const auto& bot : wes.getFlotaAMR()) {
+            if (bot.estado == EstadoAMR::YENDO_A_RECARGA || bot.estado == EstadoAMR::RECARGANDO) {
+                if (bot.getTamanoHuella() == 1) {
+                    vioRecarga1x1 = true;
+                } else {
+                    vioRecarga2x2 = true;
+                }
+            }
+        }
+    };
+
+    // Fase 1: Modo Manual / Debug paso a paso (80 ticks)
+    wes.setModoAutomatico(false);
+    wes.setPausado(true);
+    for (int paso = 0; paso < 80; ++paso) {
+        solicitarPendientesEnRack();
+        wes.avanzarPasoManual();
+        verificarInvariantesFlotaPorTick(wes);
+        registrarObservacionesRecarga();
+    }
+
+    // Fase 2: Modo Automatico tick a tick hasta completar los 18 pedidos
+    wes.setModoAutomatico(true);
+    wes.setPausado(false);
+    wes.setVelocidad(1.0f);
+
+    int totalSolicitados = static_cast<int>(ordenes.size());
+    constexpr int kMaxTicksAuto = 3000;
+    for (int iter = 0; iter < kMaxTicksAuto &&
+                       (wes.getMetricas().pedidosCompletados < totalSolicitados ||
+                        !pendientesSolicitud.empty() ||
+                        !(vioRecarga1x1 && vioRecarga2x2));
+         ++iter) {
+        solicitarPendientesEnRack();
+        const int tickAntes = wes.getTickActual();
+        wes.actualizar(0.25f);
+        EXPECT_TRUE(wes.getTickActual() - tickAntes <= 1);
+        verificarInvariantesFlotaPorTick(wes);
+        registrarObservacionesRecarga();
+
+        // Si ya completamos las entregas actuales pero aun no se disparo recarga en algun perfil,
+        // inyectamos un lote adicional (antes de iter 2000) y esperamos tambien su finalizacion.
+        if (iter < 2000 &&
+            wes.getMetricas().pedidosCompletados >= totalSolicitados &&
+            pendientesSolicitud.empty() &&
+            !(vioRecarga1x1 && vioRecarga2x2) &&
+            iter % 40 == 0) {
+            const int baseId = 900 + iter;
+            const char* cats[3] = {"Delicado", "Pesado", "Irregular"};
+            const char* zonas[3] = {"Zona Norte", "Zona Centro", "Zona Sur"};
+            for (int k = 0; k < 3; ++k) {
+                if (mgr.registrarPedido(baseId + k, "Repuesto Estres", 3, cats[k], zonas[k], "Sector B")) {
+                    mgr.procesarAlmacenamiento(wes.getTiempoSimulado());
+                    if (wes.solicitarPaqueteRepartidor(baseId + k, k + 1, 3)) {
+                        ++totalSolicitados;
+                    }
+                }
+            }
+        }
+    }
+
+    EXPECT_TRUE(pendientesSolicitud.empty());
+    EXPECT_EQ(wes.getMetricas().pedidosCompletados, totalSolicitados);
+    EXPECT_EQ(mgr.getCantidadEnRecepcion(), 0);
+    EXPECT_TRUE(vioRecarga1x1);
+    EXPECT_TRUE(vioRecarga2x2);
+}
+
+void testRafaga12RobotsMuelleNorteSinDeadlock() {
+    WarehouseManager mgr(3, 300, 3);
+    WESController wes(mgr);
+
+    // Agregar 8 robots extra (2 por tipo) para llegar a 12 robots totales (3 de cada tipo)
+    const char* tiposExtra[4] = {"Delicado", "Pesado", "Irregular", "Experto"};
+    for (int rep = 0; rep < 2; ++rep) {
+        for (const char* cat : tiposExtra) {
+            wes.agregarRobotDinamico(cat);
+        }
+    }
+    EXPECT_EQ(wes.getFlotaAMR().size(), static_cast<size_t>(12));
+    verificarInvariantesFlotaPorTick(wes);
+
+    struct OrdenMuelleNorte {
+        int id;
+        std::string cat;
+        std::string zona;
+        int linea;
+        int prio;
+        bool prealmacenar;
+    };
+
+    // 36 pedidos divididos en las 3 categorias (18 pre-almacenados + 18 en cinta de entrada),
+    // concentrando trafico pesado en Muelle Norte (2, 37) y cubriendo tambien Centro y Sur.
+    const char* categorias[3] = {"Delicado", "Pesado", "Irregular"};
+    std::vector<OrdenMuelleNorte> ordenes;
+    ordenes.reserve(36);
+    std::vector<int> pendientesSolicitud;
+
+    int nextId = 2001;
+    for (int i = 0; i < 36; ++i) {
+        const std::string cat = categorias[i % 3];
+        const bool prealmacenar = (i < 18);
+        // 24 pedidos hacia Muelle Norte (linea 1), 6 hacia Centro (linea 2), 6 hacia Sur (linea 3)
+        int linea = 1;
+        std::string zona = "Zona Norte";
+        if (i % 6 == 4) {
+            linea = 2;
+            zona = "Zona Centro";
+        } else if (i % 6 == 5) {
+            linea = 3;
+            zona = "Zona Sur";
+        }
+        const int prio = (i % 3) + 1;
+        const int id = nextId++;
+        ordenes.push_back({id, cat, zona, linea, prio, prealmacenar});
+
+        const std::string desc = "Repuesto Muelle " + std::to_string(id);
+        EXPECT_TRUE(mgr.registrarPedido(id, desc, prio, cat, zona, "Sector A"));
+        if (prealmacenar) {
+            EXPECT_TRUE(mgr.procesarAlmacenamiento(0.0));
+            EXPECT_TRUE(wes.solicitarPaqueteRepartidor(id, linea, prio));
+        } else {
+            pendientesSolicitud.push_back(id);
+        }
+    }
+
+    auto solicitarPendientesEnRack = [&]() {
+        for (auto it = pendientesSolicitud.begin(); it != pendientesSolicitud.end();) {
+            const int id = *it;
+            auto ordIt = std::find_if(ordenes.begin(), ordenes.end(),
+                                      [id](const OrdenMuelleNorte& o) { return o.id == id; });
+            if (ordIt != ordenes.end() &&
+                wes.solicitarPaqueteRepartidor(id, ordIt->linea, ordIt->prio)) {
+                it = pendientesSolicitud.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    };
+
+    const auto estacionesCarga = wes.getGrafoAlmacen().getNodosEstacionesCarga();
+    std::vector<int> recargandoNodoPrev(12, -1);
+    std::vector<double> recargandoBatPrev(12, 0.0);
+
+    wes.setModoAutomatico(true);
+    wes.setPausado(false);
+    wes.setVelocidad(1.0f);
+
+    while (wes.getTickActual() < 2000 &&
+           (wes.getMetricas().pedidosCompletados < 36 || !pendientesSolicitud.empty())) {
+        solicitarPendientesEnRack();
+        const int tickAntes = wes.getTickActual();
+        wes.actualizar(0.25f);
+        EXPECT_TRUE(wes.getTickActual() - tickAntes <= 1);
+
+        verificarInvariantesFlotaPorTick(wes);
+
+        const auto& flota = wes.getFlotaAMR();
+        for (size_t i = 0; i < flota.size(); ++i) {
+            const auto& bot = flota[i];
+            if (recargandoNodoPrev[i] != -1 && wes.getTickActual() > tickAntes) {
+                if (recargandoBatPrev[i] + 16.0 < 100.0 - 1e-6) {
+                    // Un robot en RECARGANDO que aun no completa 100% no puede ser desalojado ni movido
+                    EXPECT_TRUE(bot.estado == EstadoAMR::RECARGANDO);
+                    EXPECT_EQ(bot.nodoActual, recargandoNodoPrev[i]);
+                    EXPECT_FALSE(bot.cediendoPaso);
+                } else {
+                    // En el tick en que alcanza 100%, pasa a IDLE en la misma estacion
+                    EXPECT_TRUE(bot.estado == EstadoAMR::IDLE);
+                    EXPECT_NEAR(bot.bateria, 100.0, 1e-6);
+                    EXPECT_EQ(bot.nodoActual, recargandoNodoPrev[i]);
+                }
+            }
+            if (bot.estado == EstadoAMR::RECARGANDO) {
+                EXPECT_FALSE(bot.cediendoPaso);
+                EXPECT_TRUE(std::any_of(estacionesCarga.begin(), estacionesCarga.end(), [&](int est) {
+                    return GrafoAlmacen::huellaCubreNodo(bot.nodoActual, bot.getTamanoHuella(), est);
+                }));
+                if (bot.bateria < 100.0 - 1e-6) {
+                    recargandoNodoPrev[i] = bot.nodoActual;
+                    recargandoBatPrev[i] = bot.bateria;
+                } else {
+                    recargandoNodoPrev[i] = -1;
+                }
+            } else {
+                recargandoNodoPrev[i] = -1;
+            }
+        }
+    }
+
+    EXPECT_TRUE(pendientesSolicitud.empty());
+    EXPECT_EQ(mgr.getCantidadEnRecepcion(), 0);
+    EXPECT_EQ(wes.getMetricas().pedidosCompletados, 36);
+}
+
 } // namespace
 
 int main() {
@@ -608,6 +1044,9 @@ int main() {
     ejecutarPrueba("GrafoAStarDijkstraPenalizacionYBloqueo", testGrafoAStarDijkstraPenalizacionYBloqueo);
     ejecutarPrueba("UnionFindConectividadYKruskalMST", testUnionFindConectividadYKruskalMST);
     ejecutarPrueba("WESNavegacionBateriaYEStop", testWESNavegacionBateriaYEStop);
+    ejecutarPrueba("EntradaElongadaYDespejeMapa2x2", testEntradaElongadaYDespejeMapa2x2);
+    ejecutarPrueba("SimulacionMultiRobotSinSolapamientoNiDeadlock", testSimulacionMultiRobotSinSolapamientoNiDeadlock);
+    ejecutarPrueba("Rafaga12RobotsMuelleNorteSinDeadlock", testRafaga12RobotsMuelleNorteSinDeadlock);
 
     std::cout << "\nResumen: " << (gTestsEjecutados - gTestsFallidos) << "/" << gTestsEjecutados
               << " pruebas pasaron.\n";

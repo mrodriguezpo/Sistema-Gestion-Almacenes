@@ -1249,7 +1249,7 @@ int main() {
                 };
             };
 
-            // Dibujar las 240 celdas del plano
+            // Dibujar las 880 celdas del plano (40x22)
             for (int f = 0; f < GrafoAlmacen::FILAS; f++) {
                 for (int c = 0; c < GrafoAlmacen::COLUMNAS; c++) {
                     TipoCeldaMapa tipo = grafo.getCelda(f, c);
@@ -1333,15 +1333,15 @@ int main() {
                 const int ocupPes = manager.getCantidadEnCarril(2);
                 const int ocupIrr = manager.getCantidadEnCarril(3);
 
-                // Delicado: 60 slots 1x1 (fila 2 + pasillo en fila 3 + filas 4..5, cols 9..28)
+                // Delicado: 60 slots 1x1 (fila 2 + pasillo de 2 filas en 3..4 + filas 5..6, cols 9..28)
                 for (int idx = 0; idx < 60; idx++) {
                     int rowIdx = idx / 20;
-                    int fDel = (rowIdx == 0) ? 2 : (rowIdx + 3);
+                    int fDel = (rowIdx == 0) ? 2 : (rowIdx + 4);
                     drawSlotModulo(fDel, 9 + (idx % 20), 1, 1, idx, 60, ocupDel, GetColor(0x00ACC1FF));
                 }
-                // Pesado: 25 slots 2x1 (13 en f=8, 12 en f=9, cols 9..34)
+                // Pesado: 25 slots 2x1 (13 en f=9 cols 9..34, 12 en f=10 cols 9..32)
                 for (int idx = 0; idx < 25; idx++) {
-                    int f = (idx < 13) ? 8 : 9;
+                    int f = (idx < 13) ? 9 : 10;
                     int c0 = 9 + ((idx < 13) ? idx : (idx - 13)) * 2;
                     drawSlotModulo(f, c0, 2, 1, idx, 25, ocupPes, GetColor(0xFB8C00FF));
                 }
@@ -1456,7 +1456,7 @@ int main() {
                     { rZ.x + (rZ.width - ts2.x) * 0.5f, topY + ts1.y + 2.0f }, fsSub, BLACK);
             };
 
-            drawZoneLabel(7, 14, 0, 1, "ENTRADA", WHITE);
+            drawZoneLabel(3, 15, 0, 1, "ENTRADA", WHITE);
             drawChargingStationLabel(6, 8, "DELICADO", GetColor(0x00ACC1FF));
             drawChargingStationLabel(14, 16, "PESADO", GetColor(0xFB8C00FF));
             drawChargingStationLabel(22, 24, "IRREGULAR", GetColor(0x9C27B0FF));
@@ -1502,28 +1502,41 @@ int main() {
                 }
             }
 
-            // Rutas activas de los robots AMR
+            // Rutas activas de los robots AMR (centradas en la huella s x s de cada robot)
             for (const auto& r : flotaMapa) {
                 if (r.rutaNodos.empty() || r.indicePasoRuta >= r.rutaNodos.size()) continue;
+                int s = r.getTamanoHuella();
                 Color rCol = ColorAlpha(GetCatColor(r.categoriaAsignada), 0.78f);
                 Vector2 prevPt = {
-                    gridX + (r.posX + 0.5f) * cellSize,
-                    gridY + (r.posY + 0.5f) * cellSize
+                    gridX + (r.posX + static_cast<float>(s) * 0.5f) * cellSize,
+                    gridY + (r.posY + static_cast<float>(s) * 0.5f) * cellSize
                 };
                 for (size_t k = r.indicePasoRuta + 1; k < r.rutaNodos.size(); k++) {
-                    Vector2 nextPt = getCellCenter(r.rutaNodos[k]);
+                    int fn = GrafoAlmacen::filaDeNodo(r.rutaNodos[k]);
+                    int cn = GrafoAlmacen::colDeNodo(r.rutaNodos[k]);
+                    Vector2 nextPt = {
+                        gridX + (static_cast<float>(cn) + static_cast<float>(s) * 0.5f) * cellSize,
+                        gridY + (static_cast<float>(fn) + static_cast<float>(s) * 0.5f) * cellSize
+                    };
                     DrawLineEx(prevPt, nextPt, 2.4f * scale, rCol);
                     prevPt = nextPt;
                 }
                 DrawCircleV(prevPt, std::max(3.0f, cellSize * 0.12f), rCol);
             }
 
-            // Robots AMR animados sobre el plano con tamano proporcional por especialidad:
-            // Delicado = 1 tile (1x1), Pesado = 2 tiles (2x1), Irregular = 4 tiles (2x2), Experto = 2 tiles (2x1)
+            // Robots AMR animados sobre el plano con huella exacta (ancla arriba-izquierda [posX, posX+s) x [posY, posY+s)):
+            // Delicado = 1 tile (1x1), Pesado / Irregular / Experto = 4 tiles (2x2)
             for (const auto& r : flotaMapa) {
+                int s = r.getTamanoHuella();
+                Rectangle rBot = {
+                    gridX + (r.posX + 0.12f) * cellSize,
+                    gridY + (r.posY + 0.12f) * cellSize,
+                    (static_cast<float>(s) - 0.24f) * cellSize,
+                    (static_cast<float>(s) - 0.24f) * cellSize
+                };
                 Vector2 rPos = {
-                    gridX + (r.posX + 0.5f) * cellSize,
-                    gridY + (r.posY + 0.5f) * cellSize
+                    gridX + (r.posX + static_cast<float>(s) * 0.5f) * cellSize,
+                    gridY + (r.posY + static_cast<float>(s) * 0.5f) * cellSize
                 };
                 Color bodyCol = GetCatColor(r.categoriaAsignada);
                 Color ringCol = WHITE;
@@ -1533,45 +1546,17 @@ int main() {
                     ringCol = GOLD;
                 }
 
-                bool esVertical = false;
-                if (r.indicePasoRuta + 1 < r.rutaNodos.size()) {
-                    int nA = r.rutaNodos[r.indicePasoRuta];
-                    int nB = r.rutaNodos[r.indicePasoRuta + 1];
-                    int dF = std::abs(GrafoAlmacen::filaDeNodo(nB) - GrafoAlmacen::filaDeNodo(nA));
-                    int dC = std::abs(GrafoAlmacen::colDeNodo(nB) - GrafoAlmacen::colDeNodo(nA));
-                    if (dF > dC) esVertical = true;
-                }
-
-                float rW = cellSize * 0.74f;
-                float rH = cellSize * 0.74f;
-                int segW = 1;
-                int segH = 1;
-                if (r.categoriaAsignada == "Pesado" || r.categoriaAsignada == "Experto") {
-                    segW = esVertical ? 1 : 2;
-                    segH = esVertical ? 2 : 1;
-                    rW = esVertical ? cellSize * 0.74f : cellSize * 1.76f;
-                    rH = esVertical ? cellSize * 1.76f : cellSize * 0.74f;
-                } else if (r.categoriaAsignada == "Irregular") {
-                    segW = 2;
-                    segH = 2;
-                    rW = cellSize * 1.76f;
-                    rH = cellSize * 1.76f;
-                }
-
-                Rectangle rBot = { rPos.x - rW * 0.5f, rPos.y - rH * 0.5f, rW, rH };
                 DrawRectangleRounded(rBot, 0.18f, 6, bodyCol);
-                if (segW == 2) {
-                    DrawLineEx({ rPos.x, rBot.y + 3.0f }, { rPos.x, rBot.y + rH - 3.0f }, 1.4f * scale, ColorAlpha(BLACK, 0.35f));
-                }
-                if (segH == 2) {
-                    DrawLineEx({ rBot.x + 3.0f, rPos.y }, { rBot.x + rW - 3.0f, rPos.y }, 1.4f * scale, ColorAlpha(BLACK, 0.35f));
+                if (s == 2) {
+                    DrawLineEx({ rPos.x, rBot.y + 3.0f }, { rPos.x, rBot.y + rBot.height - 3.0f }, 1.4f * scale, ColorAlpha(BLACK, 0.35f));
+                    DrawLineEx({ rBot.x + 3.0f, rPos.y }, { rBot.x + rBot.width - 3.0f, rPos.y }, 1.4f * scale, ColorAlpha(BLACK, 0.35f));
                 }
                 DrawRectangleRoundedLinesEx(rBot, 0.18f, 6, (r.bloqueadoSinRuta || wes.estaEnParadaEmergencia()) ? 2.5f * scale : 1.8f * scale, ringCol);
 
                 // Indicador de carga cuando transporta un repuesto
                 if (r.cargaPedido.has_value()) {
                     float pkgSz = std::max(6.0f, cellSize * 0.24f);
-                    Rectangle rPkg = { rBot.x + rW - pkgSz * 0.85f, rBot.y - pkgSz * 0.25f, pkgSz, pkgSz };
+                    Rectangle rPkg = { rBot.x + rBot.width - pkgSz * 0.85f, rBot.y - pkgSz * 0.25f, pkgSz, pkgSz };
                     DrawRectangleRec(rPkg, GOLD);
                     DrawRectangleLinesEx(rPkg, 1.0f, BLACK);
                 }
@@ -1583,10 +1568,10 @@ int main() {
                     { rPos.x - szNom.x * 0.5f, rBot.y - lblSize - 1.0f }, lblSize, textMain);
 
                 // Mini barra de bateria
-                float batW = std::max(rW, cellSize * 0.68f);
+                float batW = std::max(rBot.width, cellSize * 0.68f);
                 float batH = std::max(3.5f, 4.0f * scale);
                 float batX = rPos.x - batW * 0.5f;
-                float batY = rBot.y + rH + 2.0f;
+                float batY = rBot.y + rBot.height + 2.0f;
                 float batRatio = std::clamp(static_cast<float>(r.bateria / 100.0), 0.0f, 1.0f);
                 Color batCol = (r.bateria <= r.umbralBateriaCarga) ? redCol : ((r.bateria < 45.0) ? amberCol : greenCol);
                 DrawRectangleRec({ batX, batY, batW, batH }, headerBg);
@@ -1596,7 +1581,7 @@ int main() {
                 DrawRectangleLinesEx({ batX, batY, batW, batH }, 1.0f, borderCol);
             }
 
-            // Clic izquierdo estricto dentro del grid 20x12 para bloquear/desbloquear pasillo
+            // Clic izquierdo estricto dentro del grid 40x22 para bloquear/desbloquear pasillo
             if (!hayPopup && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mousePos, rGridBounds)) {
                 int colClick = static_cast<int>((mousePos.x - gridX) / cellSize);
                 int filaClick = static_cast<int>((mousePos.y - gridY) / cellSize);
