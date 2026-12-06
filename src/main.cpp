@@ -1622,7 +1622,8 @@ int main() {
             int robotsBloqueados = 0;
             for (const auto& r : flotaMapa) {
                 if (!r.rutaNodos.empty() &&
-                    (r.estado == EstadoAMR::YENDO_A_CINTA ||
+                    (r.estado == EstadoAMR::VOLVIENDO_A_ESTACION ||
+                     r.estado == EstadoAMR::YENDO_A_CINTA ||
                      r.estado == EstadoAMR::GUARDANDO_EN_RACK ||
                      r.estado == EstadoAMR::RECOGIENDO_RACK ||
                      r.estado == EstadoAMR::LLEVANDO_A_SALIDA ||

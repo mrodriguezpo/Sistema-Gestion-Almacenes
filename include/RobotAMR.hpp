@@ -11,6 +11,7 @@
 
 enum class EstadoAMR {
     IDLE,
+    VOLVIENDO_A_ESTACION,
     YENDO_A_CINTA,
     GUARDANDO_EN_RACK,
     RECOGIENDO_RACK,
@@ -41,6 +42,7 @@ struct RobotAMR {
     int carrilObjetivo = 1;    // 1: Delicado, 2: Pesado, 3: Irregular
     int idPedidoObjetivo = -1;
     int idLineaDestino = 1;    // 1..3
+    int nodoDestinoRack = -1;  // Casilla exacta de estanteria para guardar/recoger
     double progresoTarea = 0.0; // 0.0 -> 1.0
 
     // Pose 2D continua y estado de navegacion en GrafoAlmacen
@@ -83,6 +85,7 @@ struct RobotAMR {
     const char* getEstadoTexto() const {
         switch (estado) {
             case EstadoAMR::IDLE: return "DISPONIBLE";
+            case EstadoAMR::VOLVIENDO_A_ESTACION: return "A ESTACION";
             case EstadoAMR::YENDO_A_CINTA: return "A CINTA";
             case EstadoAMR::GUARDANDO_EN_RACK: return "A ESTANTE";
             case EstadoAMR::RECOGIENDO_RACK: return "RECOGIENDO";

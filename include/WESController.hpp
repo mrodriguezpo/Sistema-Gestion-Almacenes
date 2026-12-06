@@ -91,10 +91,11 @@ private:
     bool asignarSiguienteDeMonticulo();
     void verificarAlertasBateria();
     std::vector<int> obtenerCeldasHuellaRobot(const RobotAMR& r) const;
-    std::vector<int> obtenerNodosOcupadosPorOtros(int idRobotExcluir) const;
+    std::vector<int> obtenerNodosOcupadosPorOtros(int idRobotExcluir, bool incluirRutasFuturas = false) const;
     bool huellaLibreParaRobot(int idRobot, int nodoAnchor, int tamHuella) const;
     static int prioridadDerechoPaso(const RobotAMR& r);
     static bool tieneMayorPrioridad(const RobotAMR& a, const RobotAMR& b);
+    int calcularNodoFrenteSlot(int idCarril, int slotIdx, int tamHuella) const;
     int obtenerNodoDestinoObjetivo(const RobotAMR& r) const;
     bool recomputarRutaPrimaria(
         RobotAMR& r,
@@ -109,6 +110,7 @@ private:
     bool cederEnCascada(RobotAMR& bloqueado, const RobotAMR& solicitante, int maxProfundidad = 3);
     bool despejarPuntoCriticoSiIDLE(RobotAMR& r);
     void resolverBloqueoRobot(RobotAMR& r);
+    bool iniciarRetornoAEstacion(RobotAMR& r);
     bool iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado = true);
     bool avanzarRobotEnRuta(RobotAMR& r, float pasoSegmento);
     void recalcularRutasActivasPorBloqueo();

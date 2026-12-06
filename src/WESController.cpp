@@ -186,6 +186,7 @@ void WESController::agregarRobotDinamico(const std::string& categoriaOpcional) {
     bot.progresoSegmento = 0.0f;
     bot.bloqueadoSinRuta = false;
     bot.estacionCargaObjetivo = -1;
+    bot.nodoDestinoRack = -1;
     bot.ticksEsperando = 0;
     bot.ticksCediendo = 0;
     bot.cediendoPaso = false;
@@ -397,6 +398,7 @@ void WESController::recargarTodosRobots() {
             r.indicePasoRuta = 0;
             r.progresoSegmento = 0.0f;
             r.estacionCargaObjetivo = -1;
+            r.nodoDestinoRack = -1;
             r.bloqueadoSinRuta = false;
             r.alertaBateriaBaja = false;
             r.ticksEsperando = 0;
@@ -497,15 +499,30 @@ std::vector<int> WESController::obtenerCeldasHuellaRobot(const RobotAMR& r) cons
     return celdas;
 }
 
-std::vector<int> WESController::obtenerNodosOcupadosPorOtros(int idRobotExcluir) const {
+std::vector<int> WESController::obtenerNodosOcupadosPorOtros(int idRobotExcluir, bool incluirRutasFuturas) const {
     std::vector<int> ocupados;
-    ocupados.reserve(flotaAMR.size() * 6);
+    ocupados.reserve(flotaAMR.size() * (incluirRutasFuturas ? 18 : 6));
     for (const auto& otro : flotaAMR) {
         if (otro.id == idRobotExcluir) {
             continue;
         }
         const std::vector<int> celdas = obtenerCeldasHuellaRobot(otro);
         ocupados.insert(ocupados.end(), celdas.begin(), celdas.end());
+        if (incluirRutasFuturas && otro.indicePasoRuta + 1 < otro.rutaNodos.size()) {
+            const int s = otro.getTamanoHuella();
+            for (size_t k = otro.indicePasoRuta + 1; k < otro.rutaNodos.size(); ++k) {
+                const int nAnchor = otro.rutaNodos[k];
+                const int f0 = GrafoAlmacen::filaDeNodo(nAnchor);
+                const int c0 = GrafoAlmacen::colDeNodo(nAnchor);
+                for (int df = 0; df < s; ++df) {
+                    for (int dc = 0; dc < s; ++dc) {
+                        if (mapaGrafo.esCeldaValida(f0 + df, c0 + dc)) {
+                            ocupados.push_back(GrafoAlmacen::nodoId(f0 + df, c0 + dc));
+                        }
+                    }
+                }
+            }
+        }
     }
     return ocupados;
 }
@@ -535,13 +552,14 @@ bool WESController::huellaLibreParaRobot(int idRobot, int nodoAnchor, int tamHue
 
 int WESController::prioridadDerechoPaso(const RobotAMR& r) {
     switch (r.estado) {
-        case EstadoAMR::YENDO_A_RECARGA:   return 4;
+        case EstadoAMR::YENDO_A_RECARGA:       return 4;
         case EstadoAMR::LLEVANDO_A_SALIDA:
-        case EstadoAMR::GUARDANDO_EN_RACK: return 3;
+        case EstadoAMR::GUARDANDO_EN_RACK:     return 3;
         case EstadoAMR::RECOGIENDO_RACK:
-        case EstadoAMR::YENDO_A_CINTA:     return 2;
-        case EstadoAMR::IDLE:              return 1;
-        case EstadoAMR::RECARGANDO:        return 0;
+        case EstadoAMR::YENDO_A_CINTA:         return 2;
+        case EstadoAMR::VOLVIENDO_A_ESTACION:
+        case EstadoAMR::IDLE:                  return 1;
+        case EstadoAMR::RECARGANDO:            return 0;
     }
     return 1;
 }
@@ -555,15 +573,52 @@ bool WESController::tieneMayorPrioridad(const RobotAMR& a, const RobotAMR& b) {
     return a.id < b.id;
 }
 
+int WESController::calcularNodoFrenteSlot(int idCarril, int slotIdx, int tamHuella) const {
+    int candidato = -1;
+    if (idCarril == 1) {
+        const int idx = std::max(0, slotIdx) % 60;
+        const int rowIdx = idx / 20;
+        const int col = 9 + (idx % 20);
+        if (tamHuella == 1) {
+            const int filaAcceso = (rowIdx <= 1) ? 3 : 6;
+            candidato = GrafoAlmacen::nodoId(filaAcceso, col);
+        } else {
+            const int filaAcceso = (rowIdx == 0) ? 0 : 6;
+            candidato = GrafoAlmacen::nodoId(filaAcceso, std::min(col, 27));
+        }
+    } else if (idCarril == 2) {
+        const int idx = std::max(0, slotIdx) % 25;
+        const int filaAcceso = (idx < 13) ? 6 : 10;
+        const int colAcceso = 9 + ((idx < 13) ? idx : (idx - 13)) * 2;
+        candidato = GrafoAlmacen::nodoId(filaAcceso, colAcceso);
+    } else if (idCarril == 3) {
+        const int idx = std::max(0, slotIdx) % 15;
+        const int filaAcceso = (idx < 8) ? 11 : 17;
+        const int colAcceso = 9 + ((idx < 8) ? idx : (idx - 8)) * 2;
+        candidato = GrafoAlmacen::nodoId(filaAcceso, colAcceso);
+    }
+
+    if (mapaGrafo.esNodoValido(candidato) && mapaGrafo.esHuellaTransitableNodo(candidato, tamHuella)) {
+        return candidato;
+    }
+    return mapaGrafo.getNodoAccesoCarril(idCarril);
+}
+
 int WESController::obtenerNodoDestinoObjetivo(const RobotAMR& r) const {
     switch (r.estado) {
         case EstadoAMR::YENDO_A_CINTA:
             return mapaGrafo.getNodoAccesoCinta(r.carrilObjetivo);
         case EstadoAMR::GUARDANDO_EN_RACK:
+            if (mapaGrafo.esNodoValido(r.nodoDestinoRack) &&
+                mapaGrafo.esHuellaTransitableNodo(r.nodoDestinoRack, r.getTamanoHuella())) {
+                return r.nodoDestinoRack;
+            }
+            return mapaGrafo.getNodoAccesoCarril(r.carrilObjetivo);
         case EstadoAMR::RECOGIENDO_RACK:
             return mapaGrafo.getNodoAccesoCarril(r.carrilObjetivo);
         case EstadoAMR::LLEVANDO_A_SALIDA:
             return mapaGrafo.getNodoAccesoMuelle(r.idLineaDestino);
+        case EstadoAMR::VOLVIENDO_A_ESTACION:
         case EstadoAMR::YENDO_A_RECARGA: {
             const std::vector<int> estaciones = mapaGrafo.getNodosEstacionesCarga();
             if (r.estacionCargaObjetivo >= 0 &&
@@ -589,7 +644,7 @@ bool WESController::recomputarRutaPrimaria(
     }
 
     const int tamHuella = r.getTamanoHuella();
-    const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id);
+    const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id, true);
 
     if (r.estado == EstadoAMR::YENDO_A_RECARGA) {
         const int nodoEstacion = obtenerNodoDestinoObjetivo(r);
@@ -1234,7 +1289,7 @@ void WESController::resolverBloqueoRobot(RobotAMR& r) {
 
             const int nodoDestino = obtenerNodoDestinoObjetivo(r);
             if (nodoDestino != -1) {
-                const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id);
+                const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id, true);
                 std::vector<int> rutaDesvio = mapaGrafo.calcularRutaOptima(
                     r.nodoActual, nodoDestino, nodosOcupados, true, tamHuella, nodosBloqueadosTemp);
 
@@ -1333,6 +1388,91 @@ void WESController::resolverBloqueoRobot(RobotAMR& r) {
     }
 }
 
+bool WESController::iniciarRetornoAEstacion(RobotAMR& r) {
+    const std::vector<int> estaciones = mapaGrafo.getNodosEstacionesCarga();
+    if (estaciones.empty()) {
+        return false;
+    }
+
+    int idxPreferida = -1;
+    if (r.categoriaAsignada == "Delicado") idxPreferida = 0;
+    else if (r.categoriaAsignada == "Pesado") idxPreferida = 1;
+    else if (r.categoriaAsignada == "Irregular") idxPreferida = 2;
+    else if (r.categoriaAsignada == "Experto" || r.perfil == PerfilAMR::EXPERTO) idxPreferida = 3;
+
+    if (idxPreferida >= 0 && idxPreferida < static_cast<int>(estaciones.size()) &&
+        r.nodoActual == estaciones[static_cast<size_t>(idxPreferida)]) {
+        r.estado = EstadoAMR::IDLE;
+        r.estacionCargaObjetivo = -1;
+        r.rutaNodos.clear();
+        r.indicePasoRuta = 0;
+        r.progresoSegmento = 0.0f;
+        r.progresoTarea = 0.0;
+        r.bloqueadoSinRuta = false;
+        return true;
+    }
+
+    std::vector<bool> estacionOcupada(estaciones.size(), false);
+    for (const auto& otro : flotaAMR) {
+        if (otro.id == r.id) continue;
+        for (size_t s = 0; s < estaciones.size(); ++s) {
+            const bool enEstacion = GrafoAlmacen::huellaCubreNodo(
+                otro.nodoActual, otro.getTamanoHuella(), estaciones[s]);
+            const bool asignadaOtro =
+                (otro.estado == EstadoAMR::YENDO_A_RECARGA ||
+                 otro.estado == EstadoAMR::RECARGANDO ||
+                 otro.estado == EstadoAMR::VOLVIENDO_A_ESTACION) &&
+                (otro.estacionCargaObjetivo == static_cast<int>(s));
+            if (enEstacion || asignadaOtro) {
+                estacionOcupada[s] = true;
+            }
+        }
+    }
+
+    const int tamHuella = r.getTamanoHuella();
+    const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id, true);
+
+    int elegidoIdx = -1;
+    float mejorDist = 1e9f;
+    std::vector<int> rutaElegida;
+
+    for (size_t s = 0; s < estaciones.size(); ++s) {
+        if (estacionOcupada[s]) continue;
+        std::vector<int> ruta = mapaGrafo.calcularRutaOptima(
+            r.nodoActual, estaciones[s], nodosOcupados, true, tamHuella);
+        if (ruta.empty()) continue;
+        const float dist = mapaGrafo.calcularLongitudRutaMetros(ruta);
+        if (static_cast<int>(s) == idxPreferida) {
+            elegidoIdx = static_cast<int>(s);
+            rutaElegida = std::move(ruta);
+            break;
+        }
+        if (elegidoIdx == -1 || dist < mejorDist) {
+            elegidoIdx = static_cast<int>(s);
+            mejorDist = dist;
+            rutaElegida = std::move(ruta);
+        }
+    }
+
+    if (elegidoIdx == -1 || rutaElegida.empty()) {
+        return false;
+    }
+
+    r.estado = EstadoAMR::VOLVIENDO_A_ESTACION;
+    r.estacionCargaObjetivo = elegidoIdx;
+    r.rutaNodos = std::move(rutaElegida);
+    r.indicePasoRuta = 0;
+    r.progresoSegmento = 0.0f;
+    r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
+    r.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(r.nodoActual));
+    r.progresoTarea = 0.0;
+    r.ticksEsperando = 0;
+    r.ticksCediendo = 0;
+    r.cediendoPaso = false;
+    r.bloqueadoSinRuta = false;
+    return true;
+}
+
 bool WESController::iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado) {
     const std::vector<int> estaciones = mapaGrafo.getNodosEstacionesCarga();
     if (estaciones.empty()) {
@@ -1360,7 +1500,7 @@ bool WESController::iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado
     const bool enSegmento = (r.progresoSegmento > 0.0f) && (r.indicePasoRuta + 1 < r.rutaNodos.size());
     const int nodoA = r.nodoActual;
     const int nodoInicio = enSegmento ? r.rutaNodos[r.indicePasoRuta + 1] : r.nodoActual;
-    const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id);
+    const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id, true);
 
     int idxPreferida = -1;
     if (r.categoriaAsignada == "Delicado") idxPreferida = 0;
@@ -1583,6 +1723,15 @@ void WESController::recalcularRutasActivasPorBloqueo() {
             continue;
         }
 
+        if (r.estado == EstadoAMR::VOLVIENDO_A_ESTACION) {
+            if (!recomputarRutaPrimaria(r, {}, true, false)) {
+                r.estado = EstadoAMR::IDLE;
+                r.estacionCargaObjetivo = -1;
+                r.rutaNodos.clear();
+                r.bloqueadoSinRuta = false;
+            }
+            continue;
+        }
         if (!recomputarRutaPrimaria(r, {}, true, false)) {
             if (!estabaBloqueado) {
                 registrarEvento("ALERT", r.nombre + " sin ruta disponible por bloqueo de pasillo.");
@@ -1607,10 +1756,11 @@ bool WESController::asignarSiguienteDeMonticulo() {
 
         for (size_t i = 0; i < flotaAMR.size(); i++) {
             const RobotAMR& r = flotaAMR[i];
-            if (r.estado == EstadoAMR::IDLE && !r.cediendoPaso && !r.alertaBateriaBaja &&
+            if ((r.estado == EstadoAMR::IDLE || r.estado == EstadoAMR::VOLVIENDO_A_ESTACION) &&
+                !r.cediendoPaso && r.progresoSegmento == 0.0f && !r.alertaBateriaBaja &&
                 r.puedeAtender(tarea.pedido.categoria)) {
                 std::vector<int> rutaCand = mapaGrafo.calcularRutaOptima(
-                    r.nodoActual, nodoDestinoRack, obtenerNodosOcupadosPorOtros(r.id), true, r.getTamanoHuella());
+                    r.nodoActual, nodoDestinoRack, obtenerNodosOcupadosPorOtros(r.id, true), true, r.getTamanoHuella());
                 if (rutaCand.empty()) {
                     continue;
                 }
@@ -1681,8 +1831,22 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
     int movidosAMR = 0;
     int entregados = 0;
 
+    // Priorizar salidas urgentes antes que el despacho de cintas de entrada
+    reconstruirMonticuloSalida();
+    verificarAlertasBateria();
+
+    if (pasoForzado) {
+        if (asignarSiguienteDeMonticulo()) {
+            asignados++;
+        }
+    } else if (modoAutomatico) {
+        while (asignarSiguienteDeMonticulo()) {
+            asignados++;
+        }
+    }
+
     if (ejecutarFlujo) {
-        // Despachar robots disponibles hacia las cintas de entrada para recoger paquetes y guardarlos en estanterias
+        // Despachar robots disponibles hacia las cintas con mas paquetes en cola para recoger y guardar en estanterias
         if (manager.getCantidadEnRecepcion() > 0 && manager.getEspaciosLibresTotales() > 0) {
             int enCintaPorCarril[4] = {
                 0,
@@ -1697,24 +1861,31 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
             }
 
             for (auto& bot : flotaAMR) {
-                if (bot.estado != EstadoAMR::IDLE || bot.cediendoPaso || bot.alertaBateriaBaja) continue;
+                if ((bot.estado != EstadoAMR::IDLE && bot.estado != EstadoAMR::VOLVIENDO_A_ESTACION) ||
+                    bot.cediendoPaso || bot.progresoSegmento > 0.0f || bot.alertaBateriaBaja) {
+                    continue;
+                }
                 int carrilElegido = -1;
+                int maxEnCola = 0;
                 for (int c = 1; c <= 3; c++) {
                     std::string nomCat = WarehouseManager::getNombreCategoriaCarril(c);
-                    if (enCintaPorCarril[c] > 0 && manager.getEspaciosLibresCarril(c) > 0 && bot.puedeAtender(nomCat)) {
+                    if (enCintaPorCarril[c] > maxEnCola &&
+                        manager.getEspaciosLibresCarril(c) > 0 &&
+                        bot.puedeAtender(nomCat)) {
+                        maxEnCola = enCintaPorCarril[c];
                         carrilElegido = c;
-                        break;
                     }
                 }
                 if (carrilElegido == -1) continue;
 
                 const int nodoCinta = mapaGrafo.getNodoAccesoCinta(carrilElegido);
                 std::vector<int> rutaCinta = mapaGrafo.calcularRutaOptima(
-                    bot.nodoActual, nodoCinta, obtenerNodosOcupadosPorOtros(bot.id), true, bot.getTamanoHuella());
+                    bot.nodoActual, nodoCinta, obtenerNodosOcupadosPorOtros(bot.id, true), true, bot.getTamanoHuella());
                 if (!rutaCinta.empty()) {
                     enCintaPorCarril[carrilElegido]--;
                     bot.estado = EstadoAMR::YENDO_A_CINTA;
                     bot.carrilObjetivo = carrilElegido;
+                    bot.nodoDestinoRack = -1;
                     bot.rutaNodos = std::move(rutaCinta);
                     bot.indicePasoRuta = 0;
                     bot.progresoSegmento = 0.0f;
@@ -1734,19 +1905,6 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
         std::string msgAging;
         if (manager.actualizarSimulacion(metricas.tiempoSimuladoSeg, msgAging) && !msgAging.empty()) {
             registrarEvento("WARN", msgAging);
-        }
-    }
-
-    reconstruirMonticuloSalida();
-    verificarAlertasBateria();
-
-    if (pasoForzado) {
-        if (asignarSiguienteDeMonticulo()) {
-            asignados++;
-        }
-    } else if (modoAutomatico) {
-        while (asignarSiguienteDeMonticulo()) {
-            asignados++;
         }
     }
 
@@ -1815,9 +1973,18 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
                     r.progresoSegmento = 0.0f;
                     r.ticksEsperando = 0;
 
-                    const int nodoRack = mapaGrafo.getNodoAccesoCarril(r.carrilObjetivo);
+                    int enCaminoMismoCarril = 0;
+                    for (const auto& otro : flotaAMR) {
+                        if (otro.id != r.id && otro.estado == EstadoAMR::GUARDANDO_EN_RACK &&
+                            otro.carrilObjetivo == r.carrilObjetivo) {
+                            enCaminoMismoCarril++;
+                        }
+                    }
+                    const int slotIdx = manager.getCantidadEnCarril(r.carrilObjetivo) + enCaminoMismoCarril;
+                    const int nodoRack = calcularNodoFrenteSlot(r.carrilObjetivo, slotIdx, r.getTamanoHuella());
+                    r.nodoDestinoRack = nodoRack;
                     std::vector<int> rutaRack = mapaGrafo.calcularRutaOptima(
-                        r.nodoActual, nodoRack, obtenerNodosOcupadosPorOtros(r.id), true, r.getTamanoHuella());
+                        r.nodoActual, nodoRack, obtenerNodosOcupadosPorOtros(r.id, true), true, r.getTamanoHuella());
                     if (rutaRack.empty()) {
                         r.rutaNodos.clear();
                         r.bloqueadoSinRuta = true;
@@ -1856,6 +2023,7 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
                     r.cargaPedido.reset();
                 }
                 r.idPedidoObjetivo = -1;
+                r.nodoDestinoRack = -1;
                 r.estado = EstadoAMR::IDLE;
                 r.progresoTarea = 0.0;
                 r.rutaNodos.clear();
@@ -1867,7 +2035,7 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
                 if (r.bateria <= r.umbralBateriaCarga) {
                     r.alertaBateriaBaja = true;
                     iniciarRutaRecarga(r);
-                } else {
+                } else if (!iniciarRetornoAEstacion(r)) {
                     despejarPuntoCriticoSiIDLE(r);
                 }
             } else if (r.ticksEsperando > 0) {
@@ -1893,7 +2061,7 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
 
                     const int nodoMuelle = mapaGrafo.getNodoAccesoMuelle(r.idLineaDestino);
                     std::vector<int> rutaMuelle = mapaGrafo.calcularRutaOptima(
-                        r.nodoActual, nodoMuelle, obtenerNodosOcupadosPorOtros(r.id), true, r.getTamanoHuella());
+                        r.nodoActual, nodoMuelle, obtenerNodosOcupadosPorOtros(r.id, true), true, r.getTamanoHuella());
                     if (rutaMuelle.empty()) {
                         r.rutaNodos.clear();
                         r.bloqueadoSinRuta = true;
@@ -1971,7 +2139,9 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
                     iniciarRutaRecarga(r);
                 } else {
                     r.estado = EstadoAMR::IDLE;
-                    despejarPuntoCriticoSiIDLE(r);
+                    if (!iniciarRetornoAEstacion(r)) {
+                        despejarPuntoCriticoSiIDLE(r);
+                    }
                 }
             } else if (r.ticksEsperando > 0) {
                 resolverBloqueoRobot(r);
@@ -2010,6 +2180,28 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
                 r.ticksCediendo = 0;
                 r.estado = EstadoAMR::IDLE;
                 registrarEvento("OK", r.nombre + " recargado al 100% y disponible.");
+            }
+        }
+        else if (r.estado == EstadoAMR::VOLVIENDO_A_ESTACION) {
+            if (r.bloqueadoSinRuta) {
+                r.estado = EstadoAMR::IDLE;
+                r.estacionCargaObjetivo = -1;
+                r.rutaNodos.clear();
+                r.bloqueadoSinRuta = false;
+                continue;
+            }
+            const float pasoSeg = (r.perfil == PerfilAMR::EXPERTO) ? 0.85f : 0.65f;
+            if (avanzarRobotEnRuta(r, pasoSeg)) {
+                r.estado = EstadoAMR::IDLE;
+                r.estacionCargaObjetivo = -1;
+                r.rutaNodos.clear();
+                r.indicePasoRuta = 0;
+                r.progresoSegmento = 0.0f;
+                r.progresoTarea = 0.0;
+                r.ticksEsperando = 0;
+                r.bloqueadoSinRuta = false;
+            } else if (r.ticksEsperando > 0) {
+                resolverBloqueoRobot(r);
             }
         }
         else if (r.estado == EstadoAMR::IDLE) {
