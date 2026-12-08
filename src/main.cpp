@@ -83,12 +83,23 @@ struct TexturasRepuestos {
 };
 
 static Texture2D CargarTexRepuesto(const char* archivo) {
-    std::string p1 = std::string("assets/parts/") + archivo;
-    std::string p2 = std::string("../assets/parts/") + archivo;
+    const std::string appDir = GetApplicationDirectory();
+    const std::string candidatos[4] = {
+        std::string("assets/parts/") + archivo,
+        std::string("../assets/parts/") + archivo,
+        appDir + "assets/parts/" + archivo,
+        appDir + "../assets/parts/" + archivo
+    };
     Texture2D t{};
-    if (FileExists(p1.c_str())) t = LoadTexture(p1.c_str());
-    else if (FileExists(p2.c_str())) t = LoadTexture(p2.c_str());
-    if (t.id > 0) SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
+    for (const auto& ruta : candidatos) {
+        if (FileExists(ruta.c_str())) {
+            t = LoadTexture(ruta.c_str());
+            if (t.id > 0) {
+                SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
+                return t;
+            }
+        }
+    }
     return t;
 }
 
@@ -320,16 +331,16 @@ int main() {
     if (fontBold.texture.id > 0) SetTextureFilter(fontBold.texture, TEXTURE_FILTER_BILINEAR);
 
     TexturasRepuestos texRepuestos;
-    texRepuestos.motor       = CargarTexRepuesto("motor.jpg");
-    texRepuestos.manguera    = CargarTexRepuesto("manguera.jpg");
-    texRepuestos.faro        = CargarTexRepuesto("faro.jpg");
-    texRepuestos.vidrio      = CargarTexRepuesto("vidrio.jpg");
-    texRepuestos.sensor      = CargarTexRepuesto("sensor.jpg");
-    texRepuestos.freno       = CargarTexRepuesto("freno.jpg");
-    texRepuestos.bateria     = CargarTexRepuesto("bateria.jpg");
-    texRepuestos.puerta      = CargarTexRepuesto("puerta.jpg");
-    texRepuestos.radiador    = CargarTexRepuesto("radiador.jpg");
-    texRepuestos.transmision = CargarTexRepuesto("transmision.jpg");
+    texRepuestos.motor       = CargarTexRepuesto("motor.png");
+    texRepuestos.manguera    = CargarTexRepuesto("manguera.png");
+    texRepuestos.faro        = CargarTexRepuesto("faro.png");
+    texRepuestos.vidrio      = CargarTexRepuesto("vidrio.png");
+    texRepuestos.sensor      = CargarTexRepuesto("sensor.png");
+    texRepuestos.freno       = CargarTexRepuesto("freno.png");
+    texRepuestos.bateria     = CargarTexRepuesto("bateria.png");
+    texRepuestos.puerta      = CargarTexRepuesto("puerta.png");
+    texRepuestos.radiador    = CargarTexRepuesto("radiador.png");
+    texRepuestos.transmision = CargarTexRepuesto("transmision.png");
 
     WarehouseManager manager(3, 300, 3);
     manager.cargarDesdeCSV("data/inventario.csv", 0.0);
