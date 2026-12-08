@@ -126,7 +126,8 @@ public:
         const std::vector<int>& nodosOcupados = {},
         bool usarHeuristicaAStar = true,
         int tamHuella = 1,
-        const std::vector<int>& nodosBloqueados = {}) const;
+        const std::vector<int>& nodosBloqueados = {},
+        bool destinoExactoAncla = false) const;
 
     float calcularLongitudRutaMetros(const std::vector<int>& ruta) const;
     ResultadoConectividad evaluarConectividad() const;

@@ -1540,7 +1540,7 @@ bool WESController::iniciarRetornoAEstacion(RobotAMR& r) {
         if (!huellaLibreParaRobot(r.id, cand, tamHuella) || reservadoPorOtro(cand)) continue;
 
         std::vector<int> rutaEspera = mapaGrafo.calcularRutaOptima(
-            r.nodoActual, cand, nodosOcupados, true, tamHuella);
+            r.nodoActual, cand, nodosOcupados, true, tamHuella, {}, true);
         if (!rutaEspera.empty()) {
             r.estado = EstadoAMR::VOLVIENDO_A_ESTACION;
             r.estacionCargaObjetivo = -1;

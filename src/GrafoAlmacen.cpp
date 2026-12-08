@@ -347,11 +347,15 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
     const std::vector<int>& nodosOcupados,
     bool usarHeuristicaAStar,
     int tamHuella,
-    const std::vector<int>& nodosBloqueados) const {
-    if (!esHuellaTransitableNodo(nodoOrigen, tamHuella) || !esTransitableNodo(nodoDestino)) {
+    const std::vector<int>& nodosBloqueados,
+    bool destinoExactoAncla) const {
+    if (!esHuellaTransitableNodo(nodoOrigen, tamHuella) ||
+        (destinoExactoAncla ? !esHuellaTransitableNodo(nodoDestino, tamHuella)
+                            : !esTransitableNodo(nodoDestino))) {
         return {};
     }
-    if (huellaCubreNodo(nodoOrigen, tamHuella, nodoDestino)) {
+    if (destinoExactoAncla ? (nodoOrigen == nodoDestino)
+                           : huellaCubreNodo(nodoOrigen, tamHuella, nodoDestino)) {
         return {nodoOrigen};
     }
 
@@ -394,7 +398,7 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
         }
         const int f = filaDeNodo(nodo);
         const int c = colDeNodo(nodo);
-        if (tamHuella == 1) {
+        if (tamHuella == 1 || destinoExactoAncla) {
             const int df = std::abs(f - destFila);
             const int dc = std::abs(c - destCol);
             return static_cast<float>(df + dc) * PESO_PASILLO_PRINCIPAL;
@@ -425,7 +429,8 @@ std::vector<int> GrafoAlmacen::calcularRutaOptima(
         if (actual.g > gScore[static_cast<size_t>(actual.nodo)]) {
             continue;
         }
-        if (huellaCubreNodo(actual.nodo, tamHuella, nodoDestino)) {
+        if (destinoExactoAncla ? (actual.nodo == nodoDestino)
+                               : huellaCubreNodo(actual.nodo, tamHuella, nodoDestino)) {
             nodoMetaAlcanzado = actual.nodo;
             break;
         }
