@@ -1117,6 +1117,8 @@ int main() {
 
             bool hayHoverPedidoSalida = false;
             Pedido pedHoverSalida;
+            double hoverEsperaSalida = 0.0;
+            double hoverPuntajeSalida = 0.0;
 
             auto vistaHeap = wes.obtenerVistaMonticuloSalida();
             if (vistaHeap.empty()) {
@@ -1125,64 +1127,134 @@ int main() {
                 DrawTextClean(fontReg, "Esperando que un repartidor solicite paquetes con 'Elegir Paquetes'.",
                     { rLeft.x + 16 * scale, rLeft.y + 118 * scale }, fHelper, textSub);
             } else {
-                // Nodo Raiz arriba en el centro
-                float rootW = leftW * 0.64f;
-                float rootH = 62 * scale;
-                Rectangle rRoot = { rLeft.x + (leftW - rootW) * 0.5f, rLeft.y + 68 * scale, rootW, rootH };
-                const auto& top = vistaHeap[0];
-                Color topCol = top.pedido.solicitadoPorMensajero ? GOLD : GetPrioColor(top.pedido.prioridad);
-                DrawRectangleRounded(rRoot, 0.14f, 6, cardBg);
-                DrawRectangleRoundedLines(rRoot, 0.14f, 6, topCol);
-                if (!hayPopup && CheckCollisionPointRec(mousePos, rRoot)) {
-                    hayHoverPedidoSalida = true;
-                    pedHoverSalida = top.pedido;
-                }
-                DrawTextClean(fontBold, TextFormat("PROXIMO: #%d %s", top.pedido.id, top.pedido.descripcion.c_str()),
-                    { rRoot.x + 12 * scale, rRoot.y + 8 * scale }, fHelper, WHITE);
-                DrawTextClean(fontReg, TextFormat("%s | %s | %s%s",
-                    GetPrioNombre(top.pedido.prioridad), top.pedido.zonaDestino.c_str(), top.pedido.sectorDestino.c_str(),
-                    top.pedido.solicitadoPorMensajero ? " [PEDIDO]" : ""),
-                    { rRoot.x + 12 * scale, rRoot.y + 32 * scale }, 12.0f * scale, topCol);
-
-                // Dos nodos hijos conectados visualmente debajo
-                float childW = (leftW - 44 * scale) / 2.0f;
-                float childY = rRoot.y + rootH + 28 * scale;
-                for (int ch = 0; ch < 2 && (ch + 1) < static_cast<int>(vistaHeap.size()); ch++) {
-                    const auto& sub = vistaHeap[ch + 1];
-                    Rectangle rCh = { rLeft.x + 16 * scale + ch * (childW + 12 * scale), childY, childW, 54 * scale };
-                    DrawLineEx({ rRoot.x + rRoot.width * 0.5f, rRoot.y + rRoot.height },
-                               { rCh.x + rCh.width * 0.5f, rCh.y }, 2.0f, borderCol);
-                    Color cCol = sub.pedido.solicitadoPorMensajero ? GOLD : GetPrioColor(sub.pedido.prioridad);
-                    DrawRectangleRounded(rCh, 0.14f, 6, cardBg);
-                    DrawRectangleRoundedLines(rCh, 0.14f, 6, cCol);
-                    if (!hayPopup && CheckCollisionPointRec(mousePos, rCh)) {
-                        hayHoverPedidoSalida = true;
-                        pedHoverSalida = sub.pedido;
-                    }
-                    DrawTextClean(fontBold, TextFormat("#%d %s", sub.pedido.id, sub.pedido.descripcion.substr(0, 16).c_str()),
-                        { rCh.x + 8 * scale, rCh.y + 6 * scale }, 12.5f * scale, textMain);
-                    DrawTextClean(fontReg, TextFormat("%s | %s", GetPrioNombre(sub.pedido.prioridad), sub.pedido.zonaDestino.c_str()),
-                        { rCh.x + 8 * scale, rCh.y + 28 * scale }, 11.5f * scale, cCol);
+                // Leyenda de aging (entre mas espera, mas rojo el nodo)
+                float legY = rLeft.y + 58 * scale;
+                DrawTextClean(fontReg, TextFormat("Nodos en monticulo: %d  |  Aging:", static_cast<int>(vistaHeap.size())),
+                    { rLeft.x + 16 * scale, legY }, 11.5f * scale, textSub);
+                float barX = rLeft.x + 225 * scale;
+                float barW = std::max(60.0f * scale, std::min(110.0f * scale, leftW - 285 * scale));
+                if (barX + barW + 38 * scale < rLeft.x + leftW) {
+                    DrawRectangleGradientH(static_cast<int>(barX), static_cast<int>(legY + 3 * scale),
+                        static_cast<int>(barW), static_cast<int>(9 * scale),
+                        GetColor(0x1E293BFF), GetColor(0xE53935FF));
+                    DrawRectangleLinesEx({ barX, legY + 3 * scale, barW, 9 * scale }, 1.0f, borderCol);
+                    DrawTextClean(fontReg, "60s+", { barX + barW + 5 * scale, legY }, 11.0f * scale, GetColor(0xEF9A9AFF));
                 }
 
-                // Resto en espera debajo
-                float restY = childY + 68 * scale;
-                if (vistaHeap.size() > 3) {
-                    DrawTextClean(fontBold, "Siguientes en turno:", { rLeft.x + 16 * scale, restY }, fHelper, textSub);
-                    for (size_t i = 3; i < vistaHeap.size() && i < 7; i++) {
-                        const auto& it = vistaHeap[i];
-                        Rectangle rIt = { rLeft.x + 16 * scale, restY + (22 + (i - 3) * 38) * scale, leftW - 32 * scale, 32 * scale };
-                        DrawRectangleRounded(rIt, 0.12f, 4, cardBg);
-                        DrawRectangleRoundedLines(rIt, 0.12f, 4, borderCol);
-                        if (!hayPopup && CheckCollisionPointRec(mousePos, rIt)) {
+                const int totalNodos = static_cast<int>(vistaHeap.size());
+                const int maxVis = std::min(totalNodos, 31); // Hasta 5 niveles completos (1+2+4+8+16)
+                int maxNivel = 0;
+                while ((1 << (maxNivel + 1)) - 1 < maxVis) maxNivel++;
+
+                float treeX = rLeft.x + 12 * scale;
+                float treeW = leftW - 24 * scale;
+                float treeTop = rLeft.y + 82 * scale;
+                float bottomReserved = (modoDebug ? 98.0f : 44.0f) * scale;
+                float treeH = std::max(140.0f * scale, rLeft.height - (treeTop - rLeft.y) - bottomReserved);
+                float levelH = treeH / static_cast<float>(std::max(1, maxNivel + 1));
+
+                auto lerpColHeap = [](Color a, Color b, float t) -> Color {
+                    t = std::clamp(t, 0.0f, 1.0f);
+                    return Color{
+                        static_cast<unsigned char>(a.r + (b.r - a.r) * t),
+                        static_cast<unsigned char>(a.g + (b.g - a.g) * t),
+                        static_cast<unsigned char>(a.b + (b.b - a.b) * t),
+                        255
+                    };
+                };
+
+                std::vector<Vector2> centros(static_cast<size_t>(maxVis));
+                for (int i = 0; i < maxVis; ++i) {
+                    int lvl = 0;
+                    while (((1 << (lvl + 1)) - 1) <= i) lvl++;
+                    int firstInLvl = (1 << lvl) - 1;
+                    int posInLvl = i - firstInLvl;
+                    int countInLvl = 1 << lvl;
+                    float cx = treeX + treeW * (static_cast<float>(posInLvl) + 0.5f) / static_cast<float>(countInLvl);
+                    float cy = treeTop + (static_cast<float>(lvl) + 0.5f) * levelH;
+                    centros[static_cast<size_t>(i)] = { cx, cy };
+                }
+
+                // 1. Aristas padre -> hijo primero
+                for (int i = 1; i < maxVis; ++i) {
+                    int padre = (i - 1) / 2;
+                    float agingChild = std::clamp(static_cast<float>(vistaHeap[static_cast<size_t>(i)].tiempoEspera / 60.0), 0.0f, 1.0f);
+                    Color edgeCol = lerpColHeap(borderCol, GetColor(0xEF5350FF), agingChild * 0.75f);
+                    DrawLineEx(centros[static_cast<size_t>(padre)], centros[static_cast<size_t>(i)], 1.6f * scale, edgeCol);
+                }
+
+                // 2. Nodos del arbol completo con coloracion progresiva por aging
+                for (int i = 0; i < maxVis; ++i) {
+                    const auto& item = vistaHeap[static_cast<size_t>(i)];
+                    int lvl = 0;
+                    while (((1 << (lvl + 1)) - 1) <= i) lvl++;
+                    int countInLvl = 1 << lvl;
+
+                    float agingT = std::clamp(static_cast<float>(item.tiempoEspera / 60.0), 0.0f, 1.0f);
+                    Color fillBase = cardBg;
+                    Color fillAging = (agingT < 0.5f)
+                        ? lerpColHeap(fillBase, GetColor(0x8E2424FF), agingT * 2.0f)
+                        : lerpColHeap(GetColor(0x8E2424FF), GetColor(0xD32F2FFF), (agingT - 0.5f) * 2.0f);
+                    Color baseBorder = item.pedido.solicitadoPorMensajero ? GOLD : GetPrioColor(item.pedido.prioridad);
+                    Color nodeBorder = lerpColHeap(baseBorder, GetColor(0xFF5252FF), agingT * 0.85f);
+
+                    Vector2 cPos = centros[static_cast<size_t>(i)];
+                    if (lvl <= 2) {
+                        float maxBoxW = (treeW / static_cast<float>(countInLvl)) - 8.0f * scale;
+                        float boxW = std::min(maxBoxW, (lvl == 0 ? 230.0f : (lvl == 1 ? 160.0f : 96.0f)) * scale);
+                        float boxH = std::min(levelH - 8.0f * scale, (lvl == 0 ? 48.0f : (lvl == 1 ? 42.0f : 34.0f)) * scale);
+                        Rectangle rN = { cPos.x - boxW * 0.5f, cPos.y - boxH * 0.5f, boxW, boxH };
+                        DrawRectangleRounded(rN, 0.18f, 6, fillAging);
+                        DrawRectangleRoundedLinesEx(rN, 0.18f, 6, (i == 0 ? 2.2f : 1.5f), nodeBorder);
+
+                        if (!hayPopup && CheckCollisionPointRec(mousePos, rN)) {
                             hayHoverPedidoSalida = true;
-                            pedHoverSalida = it.pedido;
+                            pedHoverSalida = item.pedido;
+                            hoverEsperaSalida = item.tiempoEspera;
+                            hoverPuntajeSalida = item.puntajePrioridad;
                         }
-                        DrawTextClean(fontReg, TextFormat("#%d %s | %s | %s (%s)",
-                            it.pedido.id, it.pedido.descripcion.c_str(), GetPrioNombre(it.pedido.prioridad),
-                            it.pedido.zonaDestino.c_str(), it.pedido.sectorDestino.c_str()),
-                            { rIt.x + 10 * scale, rIt.y + 7 * scale }, 12.5f * scale, textMain);
+
+                        if (lvl == 0) {
+                            DrawTextClean(fontBold, TextFormat("#%d %s", item.pedido.id, item.pedido.descripcion.substr(0, 16).c_str()),
+                                { rN.x + 8 * scale, rN.y + 5 * scale }, 12.0f * scale, WHITE);
+                            DrawTextClean(fontReg, TextFormat("%s | +%.0fs | %s",
+                                GetPrioNombre(item.pedido.prioridad), item.tiempoEspera, item.pedido.zonaDestino.c_str()),
+                                { rN.x + 8 * scale, rN.y + 24 * scale }, 11.0f * scale,
+                                agingT > 0.35f ? GetColor(0xFFCDD2FF) : nodeBorder);
+                        } else if (lvl == 1) {
+                            DrawTextClean(fontBold, TextFormat("#%d %s", item.pedido.id, item.pedido.descripcion.substr(0, 10).c_str()),
+                                { rN.x + 7 * scale, rN.y + 4 * scale }, 11.5f * scale, WHITE);
+                            DrawTextClean(fontReg, TextFormat("P%d | +%.0fs", item.pedido.prioridad, item.tiempoEspera),
+                                { rN.x + 7 * scale, rN.y + 21 * scale }, 10.5f * scale,
+                                agingT > 0.35f ? GetColor(0xFFCDD2FF) : nodeBorder);
+                        } else {
+                            DrawTextClean(fontBold, TextFormat("#%d", item.pedido.id),
+                                { rN.x + 6 * scale, rN.y + 3 * scale }, 10.5f * scale, WHITE);
+                            DrawTextClean(fontReg, TextFormat("+%.0fs", item.tiempoEspera),
+                                { rN.x + 6 * scale, rN.y + 17 * scale }, 9.5f * scale,
+                                agingT > 0.35f ? GetColor(0xFFCDD2FF) : nodeBorder);
+                        }
+                    } else {
+                        float maxR = std::min((treeW / static_cast<float>(countInLvl * 2)) - 2.0f * scale, (levelH - 6.0f * scale) * 0.5f);
+                        float rad = std::clamp(maxR, 8.0f * scale, 18.0f * scale);
+                        DrawCircleV(cPos, rad, fillAging);
+                        DrawCircleLinesV(cPos, rad, nodeBorder);
+                        if (!hayPopup && CheckCollisionPointCircle(mousePos, cPos, rad + 2.0f)) {
+                            hayHoverPedidoSalida = true;
+                            pedHoverSalida = item.pedido;
+                            hoverEsperaSalida = item.tiempoEspera;
+                            hoverPuntajeSalida = item.puntajePrioridad;
+                        }
+                        const char* lblId = TextFormat("%d", item.pedido.id);
+                        float fsNode = std::clamp(rad * 0.85f, 8.0f * scale, 11.0f * scale);
+                        Vector2 tsN = MeasureTextEx(fontBold, lblId, fsNode, 0.5f);
+                        DrawTextClean(fontBold, lblId, { cPos.x - tsN.x * 0.5f, cPos.y - tsN.y * 0.5f }, fsNode, WHITE);
                     }
+                }
+
+                if (totalNodos > maxVis) {
+                    DrawTextClean(fontReg, TextFormat("+ %d paquete(s) adicionales en cola...", totalNodos - maxVis),
+                        { rLeft.x + 16 * scale, treeTop + treeH + 2 * scale }, 11.0f * scale, textSub);
                 }
             }
 
@@ -1253,8 +1325,8 @@ int main() {
             }
 
             if (hayHoverPedidoSalida) {
-                float tipW = 300.0f * scale;
-                float tipH = 98.0f * scale;
+                float tipW = 310.0f * scale;
+                float tipH = (hoverPuntajeSalida > 0.0 ? 116.0f : 98.0f) * scale;
                 float tipX = std::min(static_cast<float>(sw) - tipW - 12.0f, mousePos.x + 16.0f * scale);
                 float tipY = std::min(static_cast<float>(sh) - tipH - 12.0f, mousePos.y + 16.0f * scale);
                 Rectangle rTip = { tipX, tipY, tipW, tipH };
@@ -1272,6 +1344,11 @@ int main() {
                 DrawTextClean(fontReg, TextFormat("Robot: %s  |  Estado: %s",
                     pedHoverSalida.robotAsignado.c_str(), pedHoverSalida.estado.c_str()),
                     { rTip.x + 12 * scale, rTip.y + 74 * scale }, 11.5f * scale, textSub);
+                if (hoverPuntajeSalida > 0.0) {
+                    DrawTextClean(fontBold, TextFormat("Aging (espera): %.0fs  |  Puntaje: %.1f",
+                        hoverEsperaSalida, hoverPuntajeSalida),
+                        { rTip.x + 12 * scale, rTip.y + 93 * scale }, 11.5f * scale, GetColor(0xEF9A9AFF));
+                }
             }
         }
 
