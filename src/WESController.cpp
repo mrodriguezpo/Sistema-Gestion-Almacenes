@@ -114,7 +114,7 @@ void WESController::agregarRobotDinamico(const std::string& categoriaOpcional) {
     bot.estado = EstadoAMR::IDLE;
 
     static constexpr int spawnBase[4][2] = {
-        {19, 7}, {18, 14}, {18, 22}, {18, 30}
+        {19, 2}, {18, 10}, {18, 18}, {18, 26}
     };
     static constexpr int spawnExtra[8][2] = {
         {0, 3}, {6, 3}, {11, 3}, {17, 3},
@@ -1432,56 +1432,120 @@ bool WESController::iniciarRetornoAEstacion(RobotAMR& r) {
         return false;
     }
 
-    int idxPreferida = 0;
-    if (r.categoriaAsignada == "Delicado") idxPreferida = 0;
-    else if (r.categoriaAsignada == "Pesado") idxPreferida = 1;
-    else if (r.categoriaAsignada == "Irregular") idxPreferida = 2;
-    else if (r.categoriaAsignada == "Experto" || r.perfil == PerfilAMR::EXPERTO) idxPreferida = 3;
-    if (idxPreferida >= static_cast<int>(estaciones.size())) {
-        idxPreferida = 0;
-    }
+    int catIdx = 0;
+    if (r.categoriaAsignada == "Pesado") catIdx = 1;
+    else if (r.categoriaAsignada == "Irregular") catIdx = 2;
+    else if (r.categoriaAsignada == "Experto" || r.perfil == PerfilAMR::EXPERTO) catIdx = 3;
 
+    const int s0 = std::min(catIdx * 2, static_cast<int>(estaciones.size()) - 1);
+    const int s1 = std::min(s0 + 1, static_cast<int>(estaciones.size()) - 1);
     const int tamHuella = r.getTamanoHuella();
-    const int nodoEstPref = estaciones[static_cast<size_t>(idxPreferida)];
 
-    if (GrafoAlmacen::huellaCubreNodo(r.nodoActual, tamHuella, nodoEstPref)) {
-        r.estado = EstadoAMR::IDLE;
-        r.estacionCargaObjetivo = -1;
-        r.nodoDestinoRack = -1;
-        r.rutaNodos.clear();
-        r.indicePasoRuta = 0;
-        r.progresoSegmento = 0.0f;
-        r.progresoTarea = 0.0;
-        r.bloqueadoSinRuta = false;
-        return true;
+    // Si tiene bateria < 100% y alguna de sus 2 estaciones esta libre, ir directo a cargar
+    if (r.bateria < 100.0 - 1e-5) {
+        for (int s : {s0, s1}) {
+            bool ocup = false;
+            for (const auto& otro : flotaAMR) {
+                if (otro.id == r.id) continue;
+                if (GrafoAlmacen::huellaCubreNodo(otro.nodoActual, otro.getTamanoHuella(), estaciones[static_cast<size_t>(s)]) ||
+                    ((otro.estado == EstadoAMR::YENDO_A_RECARGA || otro.estado == EstadoAMR::RECARGANDO) &&
+                     otro.estacionCargaObjetivo == s)) {
+                    ocup = true;
+                    break;
+                }
+            }
+            if (!ocup) {
+                std::vector<int> rutaC = mapaGrafo.calcularRutaOptima(
+                    r.nodoActual, estaciones[static_cast<size_t>(s)],
+                    obtenerNodosOcupadosPorOtros(r.id, true), true, tamHuella);
+                if (!rutaC.empty()) {
+                    r.estado = EstadoAMR::VOLVIENDO_A_ESTACION;
+                    r.estacionCargaObjetivo = s;
+                    r.nodoDestinoRack = -1;
+                    r.rutaNodos = std::move(rutaC);
+                    r.indicePasoRuta = 0;
+                    r.progresoSegmento = 0.0f;
+                    r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
+                    r.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(r.nodoActual));
+                    r.progresoTarea = 0.0;
+                    r.ticksEsperando = 0;
+                    r.ticksCediendo = 0;
+                    r.cediendoPaso = false;
+                    r.bloqueadoSinRuta = false;
+                    return true;
+                }
+            }
+        }
     }
 
-    bool prefOcupada = false;
-    for (const auto& otro : flotaAMR) {
-        if (otro.id == r.id) continue;
-        const bool enEstacion = GrafoAlmacen::huellaCubreNodo(
-            otro.nodoActual, otro.getTamanoHuella(), nodoEstPref);
-        const bool asignadaOtro =
-            (otro.estado == EstadoAMR::YENDO_A_RECARGA ||
-             otro.estado == EstadoAMR::RECARGANDO ||
-             otro.estado == EstadoAMR::VOLVIENDO_A_ESTACION) &&
-            (otro.estacionCargaObjetivo == idxPreferida);
-        if (enEstacion || asignadaOtro) {
-            prefOcupada = true;
-            break;
+    // Estacionamiento tipo rompecabezas/tetris fuera de las estaciones de carga:
+    // Prioridad 1: a nivel de pared (f=20 para 2x2; f=21 luego f=20 para 1x1) entre estaciones
+    // Prioridad 2: a la altura del que esta cargando (f=18 para 2x2; f=19 para 1x1)
+    const int colCentro = (GrafoAlmacen::colDeNodo(estaciones[static_cast<size_t>(s0)]) +
+                           GrafoAlmacen::colDeNodo(estaciones[static_cast<size_t>(s1)])) / 2;
+
+    auto esSobreEstacion = [&](int cand) -> bool {
+        for (int est : estaciones) {
+            if (GrafoAlmacen::huellaCubreNodo(cand, tamHuella, est)) return true;
+        }
+        return false;
+    };
+
+    auto reservadoPorOtro = [&](int cand) -> bool {
+        for (const auto& otro : flotaAMR) {
+            if (otro.id != r.id && otro.estado == EstadoAMR::VOLVIENDO_A_ESTACION &&
+                otro.nodoDestinoRack == cand) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    std::vector<int> candidatos;
+    if (tamHuella == 2) {
+        std::vector<int> colsPared = {0, 4, 8, 12, 16, 20, 24, 28, 32, 34, 36};
+        std::sort(colsPared.begin(), colsPared.end(), [&](int a, int b) {
+            return std::abs(a - colCentro) < std::abs(b - colCentro);
+        });
+        for (int c : colsPared) candidatos.push_back(GrafoAlmacen::nodoId(20, c));
+
+        std::vector<int> colsAlto;
+        for (int c = 0; c <= GrafoAlmacen::COLUMNAS - 2; c += 2) colsAlto.push_back(c);
+        std::sort(colsAlto.begin(), colsAlto.end(), [&](int a, int b) {
+            return std::abs(a - colCentro) < std::abs(b - colCentro);
+        });
+        for (int c : colsAlto) candidatos.push_back(GrafoAlmacen::nodoId(18, c));
+    } else {
+        std::vector<int> colsPared;
+        for (int c = 0; c < GrafoAlmacen::COLUMNAS; ++c) colsPared.push_back(c);
+        std::sort(colsPared.begin(), colsPared.end(), [&](int a, int b) {
+            return std::abs(a - colCentro) < std::abs(b - colCentro);
+        });
+        for (int fP : {21, 20, 19}) {
+            for (int c : colsPared) candidatos.push_back(GrafoAlmacen::nodoId(fP, c));
         }
     }
 
     const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id, true);
-
-    if (!prefOcupada) {
-        std::vector<int> ruta = mapaGrafo.calcularRutaOptima(
-            r.nodoActual, nodoEstPref, nodosOcupados, true, tamHuella);
-        if (!ruta.empty()) {
-            r.estado = EstadoAMR::VOLVIENDO_A_ESTACION;
-            r.estacionCargaObjetivo = idxPreferida;
+    for (int cand : candidatos) {
+        if (!mapaGrafo.esNodoValido(cand) || esSobreEstacion(cand)) continue;
+        if (cand == r.nodoActual) {
+            r.estado = EstadoAMR::IDLE;
+            r.estacionCargaObjetivo = -1;
             r.nodoDestinoRack = -1;
-            r.rutaNodos = std::move(ruta);
+            r.rutaNodos.clear();
+            r.bloqueadoSinRuta = false;
+            return true;
+        }
+        if (!huellaLibreParaRobot(r.id, cand, tamHuella) || reservadoPorOtro(cand)) continue;
+
+        std::vector<int> rutaEspera = mapaGrafo.calcularRutaOptima(
+            r.nodoActual, cand, nodosOcupados, true, tamHuella);
+        if (!rutaEspera.empty()) {
+            r.estado = EstadoAMR::VOLVIENDO_A_ESTACION;
+            r.estacionCargaObjetivo = -1;
+            r.nodoDestinoRack = cand;
+            r.rutaNodos = std::move(rutaEspera);
             r.indicePasoRuta = 0;
             r.progresoSegmento = 0.0f;
             r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
@@ -1492,51 +1556,6 @@ bool WESController::iniciarRetornoAEstacion(RobotAMR& r) {
             r.cediendoPaso = false;
             r.bloqueadoSinRuta = false;
             return true;
-        }
-    }
-
-    // Si su estacion esta ocupada, buscar un espacio libre al lado para esperar su turno
-    const int fBase = (tamHuella == 2) ? 18 : GrafoAlmacen::filaDeNodo(nodoEstPref);
-    const int cBase = GrafoAlmacen::colDeNodo(nodoEstPref);
-    static constexpr int dFilas[3] = {0, -2, -1};
-    static constexpr int dCols[10] = {-3, 3, -4, 4, -2, 2, -5, 5, -6, 6};
-
-    for (int df : dFilas) {
-        for (int dc : dCols) {
-            const int fc = fBase + df;
-            const int cc = cBase + dc;
-            if (!mapaGrafo.esCeldaValida(fc, cc)) continue;
-            const int cand = GrafoAlmacen::nodoId(fc, cc);
-            if (!huellaLibreParaRobot(r.id, cand, tamHuella)) continue;
-
-            bool reservadoOtro = false;
-            for (const auto& otro : flotaAMR) {
-                if (otro.id != r.id && otro.estado == EstadoAMR::VOLVIENDO_A_ESTACION &&
-                    otro.nodoDestinoRack == cand) {
-                    reservadoOtro = true;
-                    break;
-                }
-            }
-            if (reservadoOtro) continue;
-
-            std::vector<int> rutaEspera = mapaGrafo.calcularRutaOptima(
-                r.nodoActual, cand, nodosOcupados, true, tamHuella);
-            if (!rutaEspera.empty()) {
-                r.estado = EstadoAMR::VOLVIENDO_A_ESTACION;
-                r.estacionCargaObjetivo = -1;
-                r.nodoDestinoRack = cand;
-                r.rutaNodos = std::move(rutaEspera);
-                r.indicePasoRuta = 0;
-                r.progresoSegmento = 0.0f;
-                r.posX = static_cast<float>(GrafoAlmacen::colDeNodo(r.nodoActual));
-                r.posY = static_cast<float>(GrafoAlmacen::filaDeNodo(r.nodoActual));
-                r.progresoTarea = 0.0;
-                r.ticksEsperando = 0;
-                r.ticksCediendo = 0;
-                r.cediendoPaso = false;
-                r.bloqueadoSinRuta = false;
-                return true;
-            }
         }
     }
 
@@ -1572,11 +1591,12 @@ bool WESController::iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado
     const int nodoInicio = enSegmento ? r.rutaNodos[r.indicePasoRuta + 1] : r.nodoActual;
     const std::vector<int> nodosOcupados = obtenerNodosOcupadosPorOtros(r.id, true);
 
-    int idxPreferida = -1;
-    if (r.categoriaAsignada == "Delicado") idxPreferida = 0;
-    else if (r.categoriaAsignada == "Pesado") idxPreferida = 1;
-    else if (r.categoriaAsignada == "Irregular") idxPreferida = 2;
-    else if (r.categoriaAsignada == "Experto" || r.perfil == PerfilAMR::EXPERTO) idxPreferida = 3;
+    int catIdx = 0;
+    if (r.categoriaAsignada == "Pesado") catIdx = 1;
+    else if (r.categoriaAsignada == "Irregular") catIdx = 2;
+    else if (r.categoriaAsignada == "Experto" || r.perfil == PerfilAMR::EXPERTO) catIdx = 3;
+    const int sPref0 = catIdx * 2;
+    const int sPref1 = sPref0 + 1;
 
     int mejorLibreIdx = -1;
     float mejorLibreMetros = 1e9f;
@@ -1593,21 +1613,20 @@ bool WESController::iniciarRutaRecarga(RobotAMR& r, bool emitirAlertaSiBloqueado
             continue;
         }
         const float dist = mapaGrafo.calcularLongitudRutaMetros(ruta);
+        const int si = static_cast<int>(s);
         if (!estacionOcupada[s]) {
-            if (static_cast<int>(s) == idxPreferida) {
-                mejorLibreIdx = static_cast<int>(s);
-                mejorLibreMetros = dist;
-                mejorLibreRuta = std::move(ruta);
-                break;
-            }
-            if (mejorLibreIdx == -1 || dist < mejorLibreMetros) {
-                mejorLibreIdx = static_cast<int>(s);
+            const bool esPropia = (si == sPref0 || si == sPref1);
+            const bool mejorEsPropia = (mejorLibreIdx == sPref0 || mejorLibreIdx == sPref1);
+            if (mejorLibreIdx == -1 ||
+                (esPropia && !mejorEsPropia) ||
+                (esPropia == mejorEsPropia && dist < mejorLibreMetros)) {
+                mejorLibreIdx = si;
                 mejorLibreMetros = dist;
                 mejorLibreRuta = std::move(ruta);
             }
         } else {
             if (mejorFallbackIdx == -1 || dist < mejorFallbackMetros) {
-                mejorFallbackIdx = static_cast<int>(s);
+                mejorFallbackIdx = si;
                 mejorFallbackMetros = dist;
                 mejorFallbackRuta = std::move(ruta);
             }
@@ -2278,28 +2297,29 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
         }
         else if (r.estado == EstadoAMR::IDLE) {
             despejarPuntoCriticoSiIDLE(r);
-            if (r.estado == EstadoAMR::IDLE && !r.cediendoPaso && r.progresoSegmento == 0.0f &&
-                !r.alertaBateriaBaja && r.bateria > r.umbralBateriaCarga) {
+            if (r.estado == EstadoAMR::IDLE && !r.cediendoPaso && r.progresoSegmento == 0.0f) {
                 const auto estaciones = mapaGrafo.getNodosEstacionesCarga();
-                int idxPref = 0;
-                if (r.categoriaAsignada == "Pesado") idxPref = 1;
-                else if (r.categoriaAsignada == "Irregular") idxPref = 2;
-                else if (r.categoriaAsignada == "Experto" || r.perfil == PerfilAMR::EXPERTO) idxPref = 3;
-                if (idxPref < static_cast<int>(estaciones.size())) {
-                    const int nodoPref = estaciones[static_cast<size_t>(idxPref)];
-                    if (!GrafoAlmacen::huellaCubreNodo(r.nodoActual, r.getTamanoHuella(), nodoPref)) {
-                        const int distEst = std::abs(GrafoAlmacen::filaDeNodo(r.nodoActual) - GrafoAlmacen::filaDeNodo(nodoPref)) +
-                                            std::abs(GrafoAlmacen::colDeNodo(r.nodoActual) - GrafoAlmacen::colDeNodo(nodoPref));
-                        bool prefOcupada = false;
-                        for (const auto& otro : flotaAMR) {
-                            if (otro.id != r.id && GrafoAlmacen::huellaCubreNodo(otro.nodoActual, otro.getTamanoHuella(), nodoPref)) {
-                                prefOcupada = true;
-                                break;
-                            }
-                        }
-                        if (!prefOcupada || distEst > 5) {
-                            iniciarRetornoAEstacion(r);
-                        }
+                bool enEstacion = false;
+                for (int est : estaciones) {
+                    if (GrafoAlmacen::huellaCubreNodo(r.nodoActual, r.getTamanoHuella(), est)) {
+                        enEstacion = true;
+                        break;
+                    }
+                }
+                if (r.bateria < 100.0 - 1e-5) {
+                    if (enEstacion) {
+                        r.estado = EstadoAMR::RECARGANDO;
+                        r.progresoTarea = r.bateria / 100.0;
+                    } else if (!r.alertaBateriaBaja) {
+                        iniciarRetornoAEstacion(r);
+                    }
+                } else if (enEstacion) {
+                    // Ya esta al 100%: desalojar estacion hacia espacio rompecabezas/tetris
+                    iniciarRetornoAEstacion(r);
+                } else {
+                    const int filaAct = GrafoAlmacen::filaDeNodo(r.nodoActual);
+                    if (filaAct < 18) {
+                        iniciarRetornoAEstacion(r);
                     }
                 }
             }

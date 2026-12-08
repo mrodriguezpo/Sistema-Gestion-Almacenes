@@ -426,8 +426,8 @@ void testUnionFindConectividadYKruskalMST() {
 
     const auto mstAbierto = grafo.calcularRedMinimaKruskal();
     EXPECT_TRUE(mstAbierto.arbolCompleto);
-    EXPECT_EQ(grafo.getNodosEstacionesCarga().size(), static_cast<size_t>(4));
-    EXPECT_EQ(mstAbierto.aristas.size(), static_cast<size_t>(10)); // 11 puntos criticos -> 10 aristas
+    EXPECT_EQ(grafo.getNodosEstacionesCarga().size(), static_cast<size_t>(8));
+    EXPECT_EQ(mstAbierto.aristas.size(), static_cast<size_t>(14)); // 15 puntos criticos -> 14 aristas
     EXPECT_TRUE(mstAbierto.pesoTotalMetros > 0.0f);
 
     UnionFind ufMst(static_cast<int>(grafo.getPuntosCriticos().size()));
@@ -456,7 +456,7 @@ void testUnionFindConectividadYKruskalMST() {
 
     const auto mstAislado = grafo.calcularRedMinimaKruskal();
     EXPECT_FALSE(mstAislado.arbolCompleto);
-    EXPECT_EQ(mstAislado.aristas.size(), static_cast<size_t>(9));
+    EXPECT_EQ(mstAislado.aristas.size(), static_cast<size_t>(13));
 
     // Limpiar bloqueos restaura el 100%
     grafo.limpiarBloqueos();
@@ -477,8 +477,8 @@ void testWESNavegacionBateriaYEStop() {
     EXPECT_TRUE(wes.getConectividadMapa().todoConectado);
     EXPECT_TRUE(wes.getRedMinimaMapa().arbolCompleto);
 
-    // Celda ocupada por AMR-1 en su estacion de carga (19,7) no puede bloquearse
-    EXPECT_FALSE(wes.alternarBloqueoCelda(19, 7));
+    // Celda ocupada por AMR-1 en su estacion de carga (19,2) no puede bloquearse
+    EXPECT_FALSE(wes.alternarBloqueoCelda(19, 2));
     EXPECT_FALSE(wes.getLogNotificaciones().empty());
     EXPECT_EQ(wes.getLogNotificaciones().front().nivel, std::string("WARN"));
 
@@ -540,7 +540,7 @@ void testWESNavegacionBateriaYEStop() {
     int siguienteId = 600;
 
     for (int iter = 0; iter < 1500 && !(vioYendoARecarga && vioRecargando); ++iter) {
-        if (iter % 15 == 0) {
+        while (wes.obtenerVistaMonticuloSalida().size() < 4 && siguienteId < 700) {
             const int idPed = siguienteId++;
             if (mgr.registrarPedido(idPed, "Faro LED Delantero", 2, "Delicado", "Zona Norte", "Sector A")) {
                 mgr.procesarAlmacenamiento(wes.getTiempoSimulado());
@@ -550,7 +550,7 @@ void testWESNavegacionBateriaYEStop() {
         wes.actualizar(0.25f);
 
         for (const auto& bot : wes.getFlotaAMR()) {
-            if (bot.estado == EstadoAMR::YENDO_A_RECARGA) {
+            if (bot.estado == EstadoAMR::YENDO_A_RECARGA && bot.alertaBateriaBaja) {
                 vioYendoARecarga = true;
                 EXPECT_TRUE(bot.alertaBateriaBaja);
                 EXPECT_TRUE(bot.bateria <= bot.umbralBateriaCarga);
@@ -623,7 +623,7 @@ void testEntradaElongadaYDespejeMapa2x2() {
 
     const auto mst = grafo.calcularRedMinimaKruskal();
     EXPECT_TRUE(mst.arbolCompleto);
-    EXPECT_EQ(mst.aristas.size(), static_cast<size_t>(10));
+    EXPECT_EQ(mst.aristas.size(), static_cast<size_t>(14));
     UnionFind ufMst(static_cast<int>(grafo.getPuntosCriticos().size()));
     for (const auto& arista : mst.aristas) {
         EXPECT_TRUE(arista.pesoMetros > 0.0f);
@@ -658,8 +658,8 @@ void testEntradaElongadaYDespejeMapa2x2() {
         grafo.getNodoAccesoMuelle(2), // (9, 37)
         grafo.getNodoAccesoMuelle(3)  // (16, 37)
     };
-    const auto estaciones = grafo.getNodosEstacionesCarga(); // (19, 7/15/23/31)
-    EXPECT_EQ(estaciones.size(), static_cast<size_t>(4));
+    const auto estaciones = grafo.getNodosEstacionesCarga();
+    EXPECT_EQ(estaciones.size(), static_cast<size_t>(8));
     objetivos.insert(objetivos.end(), estaciones.begin(), estaciones.end());
 
     for (int origen : anclasSpawn2x2) {

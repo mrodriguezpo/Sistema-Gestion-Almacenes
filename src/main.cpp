@@ -1115,6 +1115,9 @@ int main() {
             DrawTextClean(fontReg, "El paquete arriba tiene mayor urgencia, espera o pedido de repartidor.",
                 { rLeft.x + 16 * scale, rLeft.y + 36 * scale }, fHelper, textSub);
 
+            bool hayHoverPedidoSalida = false;
+            Pedido pedHoverSalida;
+
             auto vistaHeap = wes.obtenerVistaMonticuloSalida();
             if (vistaHeap.empty()) {
                 DrawTextClean(fontReg, "Inventario guardado en estanterias.",
@@ -1130,6 +1133,10 @@ int main() {
                 Color topCol = top.pedido.solicitadoPorMensajero ? GOLD : GetPrioColor(top.pedido.prioridad);
                 DrawRectangleRounded(rRoot, 0.14f, 6, cardBg);
                 DrawRectangleRoundedLines(rRoot, 0.14f, 6, topCol);
+                if (!hayPopup && CheckCollisionPointRec(mousePos, rRoot)) {
+                    hayHoverPedidoSalida = true;
+                    pedHoverSalida = top.pedido;
+                }
                 DrawTextClean(fontBold, TextFormat("PROXIMO: #%d %s", top.pedido.id, top.pedido.descripcion.c_str()),
                     { rRoot.x + 12 * scale, rRoot.y + 8 * scale }, fHelper, WHITE);
                 DrawTextClean(fontReg, TextFormat("%s | %s | %s%s",
@@ -1148,6 +1155,10 @@ int main() {
                     Color cCol = sub.pedido.solicitadoPorMensajero ? GOLD : GetPrioColor(sub.pedido.prioridad);
                     DrawRectangleRounded(rCh, 0.14f, 6, cardBg);
                     DrawRectangleRoundedLines(rCh, 0.14f, 6, cCol);
+                    if (!hayPopup && CheckCollisionPointRec(mousePos, rCh)) {
+                        hayHoverPedidoSalida = true;
+                        pedHoverSalida = sub.pedido;
+                    }
                     DrawTextClean(fontBold, TextFormat("#%d %s", sub.pedido.id, sub.pedido.descripcion.substr(0, 16).c_str()),
                         { rCh.x + 8 * scale, rCh.y + 6 * scale }, 12.5f * scale, textMain);
                     DrawTextClean(fontReg, TextFormat("%s | %s", GetPrioNombre(sub.pedido.prioridad), sub.pedido.zonaDestino.c_str()),
@@ -1163,6 +1174,10 @@ int main() {
                         Rectangle rIt = { rLeft.x + 16 * scale, restY + (22 + (i - 3) * 38) * scale, leftW - 32 * scale, 32 * scale };
                         DrawRectangleRounded(rIt, 0.12f, 4, cardBg);
                         DrawRectangleRoundedLines(rIt, 0.12f, 4, borderCol);
+                        if (!hayPopup && CheckCollisionPointRec(mousePos, rIt)) {
+                            hayHoverPedidoSalida = true;
+                            pedHoverSalida = it.pedido;
+                        }
                         DrawTextClean(fontReg, TextFormat("#%d %s | %s | %s (%s)",
                             it.pedido.id, it.pedido.descripcion.c_str(), GetPrioNombre(it.pedido.prioridad),
                             it.pedido.zonaDestino.c_str(), it.pedido.sectorDestino.c_str()),
@@ -1214,6 +1229,10 @@ int main() {
                     DrawRectangleRoundedLines(rSl, 0.16f, 4, occ ? WHITE : borderCol);
                     if (occ) {
                         DrawTextClean(fontBold, TextFormat("#%d", vecEnt[s].id), { rSl.x + 6 * scale, rSl.y + 6 * scale }, fHelper, WHITE);
+                        if (!hayPopup && CheckCollisionPointRec(mousePos, rSl)) {
+                            hayHoverPedidoSalida = true;
+                            pedHoverSalida = vecEnt[s];
+                        }
                     } else {
                         DrawTextClean(fontReg, "---", { rSl.x + 8 * scale, rSl.y + 6 * scale }, fHelper, textSub);
                     }
@@ -1231,6 +1250,28 @@ int main() {
                     msgSalida = (nEnt > 0) ? (lm.nombre + ": retiro " + std::to_string(nEnt) + " paquete(s).") : "Mostrador vacio.";
                     colMsgSalida = (nEnt > 0) ? GetColor(0x81C784FF) : textSub;
                 }
+            }
+
+            if (hayHoverPedidoSalida) {
+                float tipW = 300.0f * scale;
+                float tipH = 98.0f * scale;
+                float tipX = std::min(static_cast<float>(sw) - tipW - 12.0f, mousePos.x + 16.0f * scale);
+                float tipY = std::min(static_cast<float>(sh) - tipH - 12.0f, mousePos.y + 16.0f * scale);
+                Rectangle rTip = { tipX, tipY, tipW, tipH };
+                Color catTipCol = GetCatColor(pedHoverSalida.categoria);
+                DrawRectangleRounded(rTip, 0.10f, 6, headerBg);
+                DrawRectangleRoundedLinesEx(rTip, 0.10f, 6, 1.8f, catTipCol);
+                DrawTextClean(fontBold, TextFormat("#%d - %s", pedHoverSalida.id, pedHoverSalida.descripcion.c_str()),
+                    { rTip.x + 12 * scale, rTip.y + 10 * scale }, 13.0f * scale, catTipCol);
+                DrawTextClean(fontReg, TextFormat("Categoria: %s  |  Prioridad: %s",
+                    pedHoverSalida.categoria.c_str(), GetPrioNombre(pedHoverSalida.prioridad)),
+                    { rTip.x + 12 * scale, rTip.y + 34 * scale }, 12.0f * scale, textMain);
+                DrawTextClean(fontReg, TextFormat("Destino: %s (%s)",
+                    pedHoverSalida.zonaDestino.c_str(), pedHoverSalida.sectorDestino.c_str()),
+                    { rTip.x + 12 * scale, rTip.y + 54 * scale }, 12.0f * scale, textSub);
+                DrawTextClean(fontReg, TextFormat("Robot: %s  |  Estado: %s",
+                    pedHoverSalida.robotAsignado.c_str(), pedHoverSalida.estado.c_str()),
+                    { rTip.x + 12 * scale, rTip.y + 74 * scale }, 11.5f * scale, textSub);
             }
         }
 
@@ -1512,10 +1553,14 @@ int main() {
             };
 
             drawZoneLabel(3, 15, 0, 1, "ENTRADA", WHITE);
-            drawChargingStationLabel(6, 8, "DELICADO", GetColor(0x00ACC1FF));
-            drawChargingStationLabel(14, 16, "PESADO", GetColor(0xFB8C00FF));
-            drawChargingStationLabel(22, 24, "IRREGULAR", GetColor(0x9C27B0FF));
-            drawChargingStationLabel(30, 32, "EXPERTO", GetColor(0xF57F17FF));
+            drawChargingStationLabel(2,  3,  "DELICADO 1",  GetColor(0x00ACC1FF));
+            drawChargingStationLabel(6,  7,  "DELICADO 2",  GetColor(0x00ACC1FF));
+            drawChargingStationLabel(10, 11, "PESADO 1",    GetColor(0xFB8C00FF));
+            drawChargingStationLabel(14, 15, "PESADO 2",    GetColor(0xFB8C00FF));
+            drawChargingStationLabel(18, 19, "IRREGULAR 1", GetColor(0x9C27B0FF));
+            drawChargingStationLabel(22, 23, "IRREGULAR 2", GetColor(0x9C27B0FF));
+            drawChargingStationLabel(26, 27, "EXPERTO 1",   GetColor(0xF57F17FF));
+            drawChargingStationLabel(30, 31, "EXPERTO 2",   GetColor(0xF57F17FF));
             drawZoneLabel(2, 4, 38, 39, "NORTE", WHITE);
             drawZoneLabel(9, 11, 38, 39, "CENTRO", WHITE);
             drawZoneLabel(16, 18, 38, 39, "SUR", WHITE);
