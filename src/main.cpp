@@ -69,6 +69,102 @@ static const char* GetPrioNombre(int prio) {
     return "Normal";
 }
 
+static void DrawRepuestoIcon(const std::string& desc, Rectangle box, Color accent) {
+    std::string low = desc;
+    for (char& ch : low) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    auto has = [&](const char* kw) { return low.find(kw) != std::string::npos; };
+
+    const float cx = box.x + box.width * 0.5f;
+    const float cy = box.y + box.height * 0.5f;
+    const float u = std::min(box.width, box.height) * 0.36f;
+    const Color metal = GetColor(0xCFD8DCFF);
+    const Color darkMetal = GetColor(0x455A64FF);
+
+    if (has("motor") || has("alternador") || has("compresor") || has("bomba") || has("culata") || has("volante")) {
+        // Bloque de motor general con polea y tapa superior
+        DrawRectangleRounded({ cx - u * 0.9f, cy - u * 0.5f, u * 1.8f, u * 1.15f }, 0.18f, 4, darkMetal);
+        DrawRectangleRoundedLinesEx({ cx - u * 0.9f, cy - u * 0.5f, u * 1.8f, u * 1.15f }, 0.18f, 4, 2.0f, accent);
+        DrawRectangleRec({ cx - u * 0.55f, cy - u * 0.85f, u * 1.1f, u * 0.35f }, metal);
+        DrawCircleV({ cx + u * 0.32f, cy + u * 0.08f }, u * 0.36f, metal);
+        DrawCircleV({ cx + u * 0.32f, cy + u * 0.08f }, u * 0.16f, darkMetal);
+        DrawLineEx({ cx - u * 0.65f, cy - u * 0.1f }, { cx - u * 0.2f, cy - u * 0.1f }, 2.2f, accent);
+        DrawLineEx({ cx - u * 0.65f, cy + u * 0.25f }, { cx - u * 0.2f, cy + u * 0.25f }, 2.2f, accent);
+    } else if (has("manguera") || has("tubo")) {
+        // Manguera/tubo curvo en S con abrazaderas
+        DrawLineEx({ cx - u * 0.9f, cy - u * 0.55f }, { cx + u * 0.1f, cy - u * 0.55f }, u * 0.32f, darkMetal);
+        DrawLineEx({ cx + u * 0.1f, cy - u * 0.55f }, { cx - u * 0.1f, cy + u * 0.55f }, u * 0.32f, darkMetal);
+        DrawLineEx({ cx - u * 0.1f, cy + u * 0.55f }, { cx + u * 0.9f, cy + u * 0.55f }, u * 0.32f, darkMetal);
+        DrawCircleV({ cx + u * 0.1f, cy - u * 0.55f }, u * 0.16f, darkMetal);
+        DrawCircleV({ cx - u * 0.1f, cy + u * 0.55f }, u * 0.16f, darkMetal);
+        DrawRectangleRec({ cx - u * 0.95f, cy - u * 0.78f, u * 0.24f, u * 0.46f }, accent);
+        DrawRectangleRec({ cx + u * 0.72f, cy + u * 0.32f, u * 0.24f, u * 0.46f }, accent);
+    } else if (has("faro") || has("stop")) {
+        // Faro optico con haz de luz
+        DrawCircleSector({ cx - u * 0.2f, cy }, u * 0.65f, 90.0f, 270.0f, 12, accent);
+        DrawRectangleRec({ cx - u * 0.24f, cy - u * 0.65f, u * 0.22f, u * 1.3f }, metal);
+        DrawLineEx({ cx + u * 0.18f, cy - u * 0.35f }, { cx + u * 0.9f, cy - u * 0.55f }, 2.2f, GetColor(0xFFF176FF));
+        DrawLineEx({ cx + u * 0.18f, cy }, { cx + u * 0.95f, cy }, 2.2f, GetColor(0xFFF176FF));
+        DrawLineEx({ cx + u * 0.18f, cy + u * 0.35f }, { cx + u * 0.9f, cy + u * 0.55f }, 2.2f, GetColor(0xFFF176FF));
+    } else if (has("vidrio") || has("parabrisas") || has("espejo")) {
+        // Vidrio / parabrisas con reflejo diagonal
+        DrawRectangleRounded({ cx - u * 0.9f, cy - u * 0.6f, u * 1.8f, u * 1.2f }, 0.22f, 4, GetColor(0x1E3A5FFF));
+        DrawRectangleRoundedLinesEx({ cx - u * 0.9f, cy - u * 0.6f, u * 1.8f, u * 1.2f }, 0.22f, 4, 2.2f, accent);
+        DrawLineEx({ cx - u * 0.55f, cy + u * 0.32f }, { cx - u * 0.05f, cy - u * 0.35f }, 2.2f, WHITE);
+        DrawLineEx({ cx - u * 0.15f, cy + u * 0.32f }, { cx + u * 0.25f, cy - u * 0.25f }, 1.6f, ColorAlpha(WHITE, 0.7f));
+    } else if (has("sensor") || has("modulo") || has("tablero") || has("pantalla") || has("camara")) {
+        // Electronica / modulo / sensor con pines
+        DrawRectangleRounded({ cx - u * 0.7f, cy - u * 0.65f, u * 1.4f, u * 1.3f }, 0.14f, 4, darkMetal);
+        DrawRectangleRoundedLinesEx({ cx - u * 0.7f, cy - u * 0.65f, u * 1.4f, u * 1.3f }, 0.14f, 4, 2.0f, accent);
+        DrawRectangleRec({ cx - u * 0.38f, cy - u * 0.35f, u * 0.76f, u * 0.7f }, ColorAlpha(accent, 0.35f));
+        for (int p = -1; p <= 1; ++p) {
+            DrawLineEx({ cx + p * u * 0.36f, cy - u * 0.9f }, { cx + p * u * 0.36f, cy - u * 0.65f }, 2.0f, metal);
+            DrawLineEx({ cx + p * u * 0.36f, cy + u * 0.65f }, { cx + p * u * 0.36f, cy + u * 0.9f }, 2.0f, metal);
+        }
+    } else if (has("freno") || has("disco") || has("pastillas") || has("embrague")) {
+        // Disco de freno / embrague con mordaza
+        DrawCircleV({ cx, cy }, u * 0.8f, metal);
+        DrawCircleV({ cx, cy }, u * 0.32f, darkMetal);
+        DrawCircleLinesV({ cx, cy }, u * 0.55f, darkMetal);
+        DrawRectangleRounded({ cx + u * 0.3f, cy - u * 0.72f, u * 0.55f, u * 0.72f }, 0.2f, 4, accent);
+    } else if (has("bateria")) {
+        // Bateria 12V con bornes + y -
+        DrawRectangleRounded({ cx - u * 0.85f, cy - u * 0.5f, u * 1.7f, u * 1.15f }, 0.12f, 4, darkMetal);
+        DrawRectangleRoundedLinesEx({ cx - u * 0.85f, cy - u * 0.5f, u * 1.7f, u * 1.15f }, 0.12f, 4, 2.0f, accent);
+        DrawRectangleRec({ cx - u * 0.58f, cy - u * 0.76f, u * 0.3f, u * 0.26f }, GetColor(0xE53935FF));
+        DrawRectangleRec({ cx + u * 0.28f, cy - u * 0.76f, u * 0.3f, u * 0.26f }, metal);
+        DrawLineEx({ cx - u * 0.43f, cy + u * 0.08f }, { cx - u * 0.15f, cy + u * 0.08f }, 2.2f, WHITE);
+        DrawLineEx({ cx - u * 0.29f, cy - u * 0.06f }, { cx - u * 0.29f, cy + u * 0.22f }, 2.2f, WHITE);
+        DrawLineEx({ cx + u * 0.18f, cy + u * 0.08f }, { cx + u * 0.48f, cy + u * 0.08f }, 2.2f, WHITE);
+    } else if (has("puerta") || has("tapa") || has("parachoques") || has("capo")) {
+        // Carroceria / puerta / tapa
+        DrawRectangleRounded({ cx - u * 0.8f, cy - u * 0.75f, u * 1.6f, u * 1.5f }, 0.16f, 4, darkMetal);
+        DrawRectangleRoundedLinesEx({ cx - u * 0.8f, cy - u * 0.75f, u * 1.6f, u * 1.5f }, 0.16f, 4, 2.0f, accent);
+        DrawRectangleRec({ cx - u * 0.56f, cy - u * 0.55f, u * 1.12f, u * 0.55f }, GetColor(0x1E3A5FFF));
+        DrawRectangleRec({ cx + u * 0.25f, cy + u * 0.18f, u * 0.35f, u * 0.14f }, metal);
+    } else if (has("radiador")) {
+        // Radiador con rejillas de enfriamiento
+        DrawRectangleRounded({ cx - u * 0.85f, cy - u * 0.7f, u * 1.7f, u * 1.4f }, 0.1f, 4, darkMetal);
+        DrawRectangleRoundedLinesEx({ cx - u * 0.85f, cy - u * 0.7f, u * 1.7f, u * 1.4f }, 0.1f, 4, 2.0f, accent);
+        for (int r = -2; r <= 2; ++r) {
+            DrawLineEx({ cx - u * 0.65f, cy + r * u * 0.22f }, { cx + u * 0.65f, cy + r * u * 0.22f }, 1.6f, metal);
+        }
+        DrawRectangleRec({ cx + u * 0.28f, cy - u * 0.9f, u * 0.32f, u * 0.2f }, accent);
+    } else {
+        // Transmision / suspension / engranaje general
+        DrawCircleV({ cx, cy }, u * 0.65f, darkMetal);
+        DrawCircleLinesV({ cx, cy }, u * 0.65f, accent);
+        DrawCircleV({ cx, cy }, u * 0.26f, metal);
+        for (int k = 0; k < 4; ++k) {
+            float ang = static_cast<float>(k) * 0.785398f;
+            float dx = std::cos(ang) * u * 0.82f;
+            float dy = std::sin(ang) * u * 0.82f;
+            DrawLineEx({ cx - dx, cy - dy }, { cx + dx, cy + dy }, 2.6f, accent);
+        }
+    }
+}
+
 static Color GetZonaColor(const std::string& zona) {
     if (zona == "Zona Norte")  return GetColor(0x26A69AFF);
     if (zona == "Zona Centro") return GetColor(0x42A5F5FF);
@@ -2160,11 +2256,18 @@ int main() {
                     });
                 }
 
-                int porPag = 7;
+                const int colsGrid = 4;
+                const int rowsGrid = 2;
+                int porPag = colsGrid * rowsGrid;
                 int totPag = catFiltrado.empty() ? 1 : static_cast<int>(ceil(static_cast<double>(catFiltrado.size()) / porPag));
                 paginaCat = std::clamp(paginaCat, 0, totPag - 1);
 
                 float listCatY = subY + 46 * scale;
+                float gridAreaH = (rAud.y + rAud.height - 62 * scale) - listCatY;
+                float gapCard = 12 * scale;
+                float cardW = (bodyW - 36 * scale - (colsGrid - 1) * gapCard) / colsGrid;
+                float cardH = std::max(125 * scale, (gridAreaH - (rowsGrid - 1) * gapCard) / rowsGrid);
+
                 if (catFiltrado.empty()) {
                     DrawTextClean(fontReg, "No hay repuestos que coincidan con los filtros seleccionados.",
                         { rAud.x + 20 * scale, listCatY + 24 * scale }, fBody, textSub);
@@ -2173,15 +2276,48 @@ int main() {
                     int fin = std::min(static_cast<int>(catFiltrado.size()), ini + porPag);
                     for (int i = ini; i < fin; i++) {
                         const auto& p = catFiltrado[i];
-                        Rectangle rRow = { rAud.x + 18 * scale, listCatY + (i - ini) * 48 * scale, bodyW - 36 * scale, 42 * scale };
+                        int idxInPag = i - ini;
+                        int colG = idxInPag % colsGrid;
+                        int rowG = idxInPag / colsGrid;
+                        Rectangle rCard = {
+                            rAud.x + 18 * scale + colG * (cardW + gapCard),
+                            listCatY + rowG * (cardH + gapCard),
+                            cardW,
+                            cardH
+                        };
                         Color cRowCat = GetCatColor(p.categoria);
-                        DrawRectangleRounded(rRow, 0.1f, 4, cardBg);
-                        DrawRectangleRoundedLines(rRow, 0.1f, 4, borderCol);
-                        DrawRectangleRec({ rRow.x + 2 * scale, rRow.y + 4 * scale, 5 * scale, rRow.height - 8 * scale }, cRowCat);
-                        DrawTextClean(fontBold, TextFormat("#%d | %s | %s | %s (%s) | %s%s",
-                            p.id, p.descripcion.c_str(), p.categoria.c_str(), p.zonaDestino.c_str(), p.sectorDestino.c_str(),
-                            p.estado.c_str(), p.solicitadoPorMensajero ? " [Pedido]" : ""),
-                            { rRow.x + 16 * scale, rRow.y + 12 * scale }, fHelper, textMain);
+                        DrawRectangleRounded(rCard, 0.08f, 6, cardBg);
+                        DrawRectangleRoundedLinesEx(rCard, 0.08f, 6, 1.5f, p.solicitadoPorMensajero ? GOLD : borderCol);
+                        DrawRectangleRec({ rCard.x + 10 * scale, rCard.y + 4 * scale, rCard.width - 20 * scale, 4 * scale }, cRowCat);
+
+                        // Encabezado: #ID y Estado
+                        DrawTextClean(fontBold, TextFormat("#%d", p.id),
+                            { rCard.x + 12 * scale, rCard.y + 13 * scale }, 12.5f * scale, cRowCat);
+                        const char* estTxt = p.solicitadoPorMensajero ? "PEDIDO" : p.estado.c_str();
+                        Color estCol = p.solicitadoPorMensajero ? GOLD
+                            : (p.estado == "Almacenado" ? GetColor(0x81C784FF)
+                            : (p.estado == "Despachado" ? GetColor(0x64B5F6FF) : textSub));
+                        Vector2 tsEst = MeasureTextEx(fontBold, estTxt, 11.0f * scale, 0.5f);
+                        DrawTextClean(fontBold, estTxt,
+                            { rCard.x + rCard.width - tsEst.x - 12 * scale, rCard.y + 14 * scale }, 11.0f * scale, estCol);
+
+                        // Cuadro grafico con imagen general del tipo de repuesto
+                        float iconBoxH = std::max(46 * scale, cardH - 86 * scale);
+                        Rectangle rIcon = { rCard.x + 14 * scale, rCard.y + 32 * scale, rCard.width - 28 * scale, iconBoxH };
+                        DrawRectangleRounded(rIcon, 0.12f, 6, headerBg);
+                        DrawRectangleRoundedLinesEx(rIcon, 0.12f, 6, 1.0f, ColorAlpha(cRowCat, 0.45f));
+                        DrawRepuestoIcon(p.descripcion, rIcon, cRowCat);
+
+                        // Nombre y detalles debajo del cuadro
+                        float textY = rIcon.y + rIcon.height + 7 * scale;
+                        std::string nombreCorto = p.descripcion.size() > 26
+                            ? (p.descripcion.substr(0, 23) + "...")
+                            : p.descripcion;
+                        DrawTextClean(fontBold, nombreCorto.c_str(),
+                            { rCard.x + 12 * scale, textY }, 12.5f * scale, textMain);
+                        DrawTextClean(fontReg, TextFormat("%s  |  %s (%s)",
+                            p.categoria.c_str(), p.zonaDestino.c_str(), p.sectorDestino.c_str()),
+                            { rCard.x + 12 * scale, textY + 18 * scale }, 11.0f * scale, textSub);
                     }
                 }
 
