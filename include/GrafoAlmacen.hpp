@@ -63,8 +63,8 @@ struct ResultadoKruskal {
 
 class GrafoAlmacen {
 public:
-    static constexpr int COLUMNAS = 40;
-    static constexpr int FILAS = 22;
+    static constexpr int COLUMNAS = 42;
+    static constexpr int FILAS = 23;
     static constexpr int TOTAL_NODOS = FILAS * COLUMNAS;
     static constexpr float TAM_CELDA_METROS = 1.5f;
     static constexpr float PESO_PASILLO_PRINCIPAL = 1.5f;

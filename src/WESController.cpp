@@ -114,7 +114,7 @@ void WESController::agregarRobotDinamico(const std::string& categoriaOpcional) {
     bot.estado = EstadoAMR::IDLE;
 
     static constexpr int spawnBase[4][2] = {
-        {19, 2}, {18, 10}, {18, 18}, {18, 26}
+        {20, 2}, {19, 10}, {19, 18}, {19, 26}
     };
     static constexpr int spawnExtra[8][2] = {
         {0, 3}, {6, 3}, {11, 3}, {17, 3},
@@ -606,23 +606,23 @@ int WESController::calcularNodoFrenteSlot(int idCarril, int slotIdx, int tamHuel
     if (idCarril == 1) {
         const int idx = std::max(0, slotIdx) % 60;
         const int rowIdx = idx / 20;
-        const int col = 9 + (idx % 20);
+        const int col = 10 + (idx % 20);
         if (tamHuella == 1) {
-            const int filaAcceso = (rowIdx <= 1) ? 3 : 6;
+            const int filaAcceso = (rowIdx == 0) ? 3 : ((rowIdx == 1) ? 4 : 7);
             candidato = GrafoAlmacen::nodoId(filaAcceso, col);
         } else {
-            const int filaAcceso = (rowIdx == 0) ? 0 : 6;
-            candidato = GrafoAlmacen::nodoId(filaAcceso, std::min(col, 27));
+            const int filaAcceso = (rowIdx <= 1) ? 3 : 7;
+            candidato = GrafoAlmacen::nodoId(filaAcceso, std::min(col, 28));
         }
     } else if (idCarril == 2) {
         const int idx = std::max(0, slotIdx) % 25;
-        const int filaAcceso = (idx < 13) ? 6 : 10;
-        const int colAcceso = 9 + ((idx < 13) ? idx : (idx - 13)) * 2;
+        const int filaAcceso = (idx < 13) ? 7 : 11;
+        const int colAcceso = 10 + ((idx < 13) ? idx : (idx - 13)) * 2;
         candidato = GrafoAlmacen::nodoId(filaAcceso, colAcceso);
     } else if (idCarril == 3) {
         const int idx = std::max(0, slotIdx) % 15;
         const int filaAcceso = (idx < 8) ? 11 : 17;
-        const int colAcceso = 9 + ((idx < 8) ? idx : (idx - 8)) * 2;
+        const int colAcceso = 10 + ((idx < 8) ? idx : (idx - 8)) * 2;
         candidato = GrafoAlmacen::nodoId(filaAcceso, colAcceso);
     }
 
@@ -1479,8 +1479,8 @@ bool WESController::iniciarRetornoAEstacion(RobotAMR& r) {
     }
 
     // Estacionamiento tipo rompecabezas/tetris fuera de las estaciones de carga:
-    // Prioridad 1: a nivel de pared (f=20 para 2x2; f=21 luego f=20 para 1x1) entre estaciones
-    // Prioridad 2: a la altura del que esta cargando (f=18 para 2x2; f=19 para 1x1)
+    // Prioridad 1: a nivel de pared (f=21 para 2x2; f=22 luego f=21 para 1x1) entre estaciones
+    // Prioridad 2: a la altura del que esta cargando (f=19 para 2x2; f=20 para 1x1)
     const int colCentro = (GrafoAlmacen::colDeNodo(estaciones[static_cast<size_t>(s0)]) +
                            GrafoAlmacen::colDeNodo(estaciones[static_cast<size_t>(s1)])) / 2;
 
@@ -1503,25 +1503,25 @@ bool WESController::iniciarRetornoAEstacion(RobotAMR& r) {
 
     std::vector<int> candidatos;
     if (tamHuella == 2) {
-        std::vector<int> colsPared = {0, 4, 8, 12, 16, 20, 24, 28, 32, 34, 36};
+        std::vector<int> colsPared = {0, 4, 8, 12, 16, 20, 24, 28, 32, 34, 36, 38};
         std::sort(colsPared.begin(), colsPared.end(), [&](int a, int b) {
             return std::abs(a - colCentro) < std::abs(b - colCentro);
         });
-        for (int c : colsPared) candidatos.push_back(GrafoAlmacen::nodoId(20, c));
+        for (int c : colsPared) candidatos.push_back(GrafoAlmacen::nodoId(21, c));
 
         std::vector<int> colsAlto;
         for (int c = 0; c <= GrafoAlmacen::COLUMNAS - 2; c += 2) colsAlto.push_back(c);
         std::sort(colsAlto.begin(), colsAlto.end(), [&](int a, int b) {
             return std::abs(a - colCentro) < std::abs(b - colCentro);
         });
-        for (int c : colsAlto) candidatos.push_back(GrafoAlmacen::nodoId(18, c));
+        for (int c : colsAlto) candidatos.push_back(GrafoAlmacen::nodoId(19, c));
     } else {
         std::vector<int> colsPared;
         for (int c = 0; c < GrafoAlmacen::COLUMNAS; ++c) colsPared.push_back(c);
         std::sort(colsPared.begin(), colsPared.end(), [&](int a, int b) {
             return std::abs(a - colCentro) < std::abs(b - colCentro);
         });
-        for (int fP : {21, 20, 19}) {
+        for (int fP : {22, 21, 20}) {
             for (int c : colsPared) candidatos.push_back(GrafoAlmacen::nodoId(fP, c));
         }
     }
@@ -2318,7 +2318,7 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
                     iniciarRetornoAEstacion(r);
                 } else {
                     const int filaAct = GrafoAlmacen::filaDeNodo(r.nodoActual);
-                    if (filaAct < 18) {
+                    if (filaAct < 19) {
                         iniciarRetornoAEstacion(r);
                     }
                 }

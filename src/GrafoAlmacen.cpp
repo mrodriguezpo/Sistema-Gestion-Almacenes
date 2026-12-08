@@ -62,36 +62,35 @@ void GrafoAlmacen::inicializarMapaBase() {
     }
 
     // Estanteria Delicado: 60 columnas de 1x1 divididas con pasillo de picking de 2 filas (filas 3..4)
-    // Fila 2 (20 cols) + pasillo filas 3..4 + Filas 5..6 (20x2 back-to-back = 40 cols) -> 60 x 3 pisos = 180 espacios
-    for (int c = 9; c <= 28; ++c) {
+    // Pasillo de 4 de ancho entre cintas (2..5) y estanterias (10..) -> cols 6..9
+    for (int c = 10; c <= 29; ++c) {
         gridBase[2][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
         gridBase[5][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
         gridBase[6][c] = TipoCeldaMapa::ESTANTERIA_DELICADO;
     }
 
     // Estanteria Pesado: 25 bloques de 2x1 (13 en fila 9 + 12 en fila 10) -> 75 espacios en 3 pisos
-    for (int c = 9; c <= 34; ++c) {
+    for (int c = 10; c <= 35; ++c) {
         gridBase[9][c] = TipoCeldaMapa::ESTANTERIA_PESADO;
     }
-    for (int c = 9; c <= 32; ++c) {
+    for (int c = 10; c <= 33; ++c) {
         gridBase[10][c] = TipoCeldaMapa::ESTANTERIA_PESADO;
     }
 
     // Estanteria Irregular: 15 bloques de 2x2 (8 arriba + 7 abajo) -> 45 espacios en 3 pisos
     for (int f = 13; f <= 14; ++f) {
-        for (int c = 9; c <= 24; ++c) {
+        for (int c = 10; c <= 25; ++c) {
             gridBase[f][c] = TipoCeldaMapa::ESTANTERIA_IRREGULAR;
         }
     }
     for (int f = 15; f <= 16; ++f) {
-        for (int c = 9; c <= 22; ++c) {
+        for (int c = 10; c <= 23; ++c) {
             gridBase[f][c] = TipoCeldaMapa::ESTANTERIA_IRREGULAR;
         }
     }
 
-    // 8 Estaciones de carga (2 por cada tipo de robot: Delicado, Pesado, Irregular, Experto)
-    // Con espacios de 2x2 entre ellas (c = 0..1, 4..5, 8..9, 12..13, 16..17, 20..21, 24..25, 28..29, 32..37)
-    for (int f = 20; f <= 21; ++f) {
+    // 8 Estaciones de carga en fila 21..22 (pasillo inferior de 4 de ancho: filas 17..20)
+    for (int f = 21; f <= 22; ++f) {
         for (int c = 2;  c <= 3;  ++c) gridBase[f][c] = TipoCeldaMapa::CARGA_BATERIA;
         for (int c = 6;  c <= 7;  ++c) gridBase[f][c] = TipoCeldaMapa::CARGA_BATERIA;
         for (int c = 10; c <= 11; ++c) gridBase[f][c] = TipoCeldaMapa::CARGA_BATERIA;
@@ -102,19 +101,19 @@ void GrafoAlmacen::inicializarMapaBase() {
         for (int c = 30; c <= 31; ++c) gridBase[f][c] = TipoCeldaMapa::CARGA_BATERIA;
     }
 
-    // Muelles de salida (derecha)
+    // Muelles de salida (derecha, cols 40..41, pasillo derecho de 4 de ancho: cols 36..39)
     for (int f = 2; f <= 4; ++f) {
-        for (int c = 38; c <= 39; ++c) {
+        for (int c = 40; c <= 41; ++c) {
             gridBase[f][c] = TipoCeldaMapa::MUELLE_NORTE;
         }
     }
     for (int f = 9; f <= 11; ++f) {
-        for (int c = 38; c <= 39; ++c) {
+        for (int c = 40; c <= 41; ++c) {
             gridBase[f][c] = TipoCeldaMapa::MUELLE_CENTRO;
         }
     }
     for (int f = 16; f <= 18; ++f) {
-        for (int c = 38; c <= 39; ++c) {
+        for (int c = 40; c <= 41; ++c) {
             gridBase[f][c] = TipoCeldaMapa::MUELLE_SUR;
         }
     }
@@ -128,20 +127,20 @@ void GrafoAlmacen::inicializarMapaBase() {
     // 3. 15 anclas transitables de acceso a zonas criticas
     puntosCriticos = {
         {"Entrada",                TipoCeldaMapa::ENTRADA,              10, 2,  nodoId(10, 2)},
-        {"Estanteria Delicado",    TipoCeldaMapa::ESTANTERIA_DELICADO,  3,  18, nodoId(3, 18)},
-        {"Estanteria Pesado",      TipoCeldaMapa::ESTANTERIA_PESADO,    11, 20, nodoId(11, 20)},
-        {"Estanteria Irregular",   TipoCeldaMapa::ESTANTERIA_IRREGULAR, 17, 16, nodoId(17, 16)},
-        {"Est. Carga Delicado 1",  TipoCeldaMapa::CARGA_BATERIA,        19, 2,  nodoId(19, 2)},
-        {"Est. Carga Delicado 2",  TipoCeldaMapa::CARGA_BATERIA,        19, 6,  nodoId(19, 6)},
-        {"Est. Carga Pesado 1",    TipoCeldaMapa::CARGA_BATERIA,        19, 10, nodoId(19, 10)},
-        {"Est. Carga Pesado 2",    TipoCeldaMapa::CARGA_BATERIA,        19, 14, nodoId(19, 14)},
-        {"Est. Carga Irregular 1", TipoCeldaMapa::CARGA_BATERIA,        19, 18, nodoId(19, 18)},
-        {"Est. Carga Irregular 2", TipoCeldaMapa::CARGA_BATERIA,        19, 22, nodoId(19, 22)},
-        {"Est. Carga Experto 1",   TipoCeldaMapa::CARGA_BATERIA,        19, 26, nodoId(19, 26)},
-        {"Est. Carga Experto 2",   TipoCeldaMapa::CARGA_BATERIA,        19, 30, nodoId(19, 30)},
-        {"Muelle Norte",           TipoCeldaMapa::MUELLE_NORTE,         2,  37, nodoId(2, 37)},
-        {"Muelle Centro",          TipoCeldaMapa::MUELLE_CENTRO,        9,  37, nodoId(9, 37)},
-        {"Muelle Sur",             TipoCeldaMapa::MUELLE_SUR,           16, 37, nodoId(16, 37)}
+        {"Estanteria Delicado",    TipoCeldaMapa::ESTANTERIA_DELICADO,  3,  19, nodoId(3, 19)},
+        {"Estanteria Pesado",      TipoCeldaMapa::ESTANTERIA_PESADO,    11, 21, nodoId(11, 21)},
+        {"Estanteria Irregular",   TipoCeldaMapa::ESTANTERIA_IRREGULAR, 17, 17, nodoId(17, 17)},
+        {"Est. Carga Delicado 1",  TipoCeldaMapa::CARGA_BATERIA,        20, 2,  nodoId(20, 2)},
+        {"Est. Carga Delicado 2",  TipoCeldaMapa::CARGA_BATERIA,        20, 6,  nodoId(20, 6)},
+        {"Est. Carga Pesado 1",    TipoCeldaMapa::CARGA_BATERIA,        20, 10, nodoId(20, 10)},
+        {"Est. Carga Pesado 2",    TipoCeldaMapa::CARGA_BATERIA,        20, 14, nodoId(20, 14)},
+        {"Est. Carga Irregular 1", TipoCeldaMapa::CARGA_BATERIA,        20, 18, nodoId(20, 18)},
+        {"Est. Carga Irregular 2", TipoCeldaMapa::CARGA_BATERIA,        20, 22, nodoId(20, 22)},
+        {"Est. Carga Experto 1",   TipoCeldaMapa::CARGA_BATERIA,        20, 26, nodoId(20, 26)},
+        {"Est. Carga Experto 2",   TipoCeldaMapa::CARGA_BATERIA,        20, 30, nodoId(20, 30)},
+        {"Muelle Norte",           TipoCeldaMapa::MUELLE_NORTE,         2,  39, nodoId(2, 39)},
+        {"Muelle Centro",          TipoCeldaMapa::MUELLE_CENTRO,        9,  39, nodoId(9, 39)},
+        {"Muelle Sur",             TipoCeldaMapa::MUELLE_SUR,           16, 39, nodoId(16, 39)}
     };
 }
 
@@ -317,28 +316,28 @@ int GrafoAlmacen::getNodoAccesoCinta(int idCarril) const {
 
 int GrafoAlmacen::getNodoAccesoCarril(int idCarril) const {
     switch (idCarril) {
-        case 1: return nodoId(3, 18);  // Estanteria Delicado (pasillo central)
-        case 2: return nodoId(11, 20); // Estanteria Pesado
-        case 3: return nodoId(17, 16); // Estanteria Irregular
+        case 1: return nodoId(3, 19);  // Estanteria Delicado (pasillo central)
+        case 2: return nodoId(11, 21); // Estanteria Pesado
+        case 3: return nodoId(17, 17); // Estanteria Irregular
         default: return -1;
     }
 }
 
 int GrafoAlmacen::getNodoAccesoMuelle(int idLinea) const {
     switch (idLinea) {
-        case 1: return nodoId(2, 37);  // Muelle Norte
-        case 2: return nodoId(9, 37);  // Muelle Centro
-        case 3: return nodoId(16, 37); // Muelle Sur
+        case 1: return nodoId(2, 39);  // Muelle Norte
+        case 2: return nodoId(9, 39);  // Muelle Centro
+        case 3: return nodoId(16, 39); // Muelle Sur
         default: return -1;
     }
 }
 
 std::vector<int> GrafoAlmacen::getNodosEstacionesCarga() const {
     return {
-        nodoId(19, 2), nodoId(19, 6),
-        nodoId(19, 10), nodoId(19, 14),
-        nodoId(19, 18), nodoId(19, 22),
-        nodoId(19, 26), nodoId(19, 30)
+        nodoId(20, 2), nodoId(20, 6),
+        nodoId(20, 10), nodoId(20, 14),
+        nodoId(20, 18), nodoId(20, 22),
+        nodoId(20, 26), nodoId(20, 30)
     };
 }
 

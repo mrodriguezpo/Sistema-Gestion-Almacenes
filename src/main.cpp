@@ -1295,8 +1295,8 @@ int main() {
             const auto& flotaMapa = wes.getFlotaAMR();
             Color emeraldCol = GetColor(0x10B981FF);
 
-            // --- PANEL IZQUIERDO: PLANO 40x22 (60m x 33m) ---
-            DrawTextClean(fontBold, "PLANO OPERATIVO DEL ALMACEN (60m x 33m)",
+            // --- PANEL IZQUIERDO: PLANO 42x23 (63m x 34.5m) ---
+            DrawTextClean(fontBold, "PLANO OPERATIVO DEL ALMACEN (63m x 34.5m)",
                 { rLeft.x + 16 * scale, rLeft.y + 12 * scale }, fTitle, GetColor(0x64B5F6FF));
             DrawTextClean(fontReg, "Haga clic izquierdo en cualquier pasillo para bloquear o habilitar el paso.",
                 { rLeft.x + 16 * scale, rLeft.y + 36 * scale }, fHelper, textSub);
@@ -1419,22 +1419,22 @@ int main() {
                 const int ocupPes = manager.getCantidadEnCarril(2);
                 const int ocupIrr = manager.getCantidadEnCarril(3);
 
-                // Delicado: 60 slots 1x1 (fila 2 + pasillo de 2 filas en 3..4 + filas 5..6, cols 9..28)
+                // Delicado: 60 slots 1x1 (fila 2 + pasillo de 2 filas en 3..4 + filas 5..6, cols 10..29)
                 for (int idx = 0; idx < 60; idx++) {
                     int rowIdx = idx / 20;
                     int fDel = (rowIdx == 0) ? 2 : (rowIdx + 4);
-                    drawSlotModulo(fDel, 9 + (idx % 20), 1, 1, idx, 60, ocupDel, GetColor(0x00ACC1FF));
+                    drawSlotModulo(fDel, 10 + (idx % 20), 1, 1, idx, 60, ocupDel, GetColor(0x00ACC1FF));
                 }
-                // Pesado: 25 slots 2x1 (13 en f=9 cols 9..34, 12 en f=10 cols 9..32)
+                // Pesado: 25 slots 2x1 (13 en f=9 cols 10..35, 12 en f=10 cols 10..33)
                 for (int idx = 0; idx < 25; idx++) {
                     int f = (idx < 13) ? 9 : 10;
-                    int c0 = 9 + ((idx < 13) ? idx : (idx - 13)) * 2;
+                    int c0 = 10 + ((idx < 13) ? idx : (idx - 13)) * 2;
                     drawSlotModulo(f, c0, 2, 1, idx, 25, ocupPes, GetColor(0xFB8C00FF));
                 }
-                // Irregular: 15 slots 2x2 (8 en f=13..14, 7 en f=15..16, cols 9..24)
+                // Irregular: 15 slots 2x2 (8 en f=13..14, 7 en f=15..16, cols 10..25)
                 for (int idx = 0; idx < 15; idx++) {
                     int f0 = (idx < 8) ? 13 : 15;
-                    int c0 = 9 + ((idx < 8) ? idx : (idx - 8)) * 2;
+                    int c0 = 10 + ((idx < 8) ? idx : (idx - 8)) * 2;
                     drawSlotModulo(f0, c0, 2, 2, idx, 15, ocupIrr, GetColor(0x9C27B0FF));
                 }
 
@@ -1527,7 +1527,7 @@ int main() {
             auto drawChargingStationLabel = [&](int cMin, int cMax, const char* tipoLbl, Color accentCol) {
                 Rectangle rZ = {
                     gridX + static_cast<float>(cMin) * cellSize,
-                    gridY + 20.0f * cellSize,
+                    gridY + 21.0f * cellSize,
                     static_cast<float>(cMax - cMin + 1) * cellSize,
                     2.0f * cellSize
                 };
@@ -1561,9 +1561,9 @@ int main() {
             drawChargingStationLabel(22, 23, "IRREGULAR 2", GetColor(0x9C27B0FF));
             drawChargingStationLabel(26, 27, "EXPERTO 1",   GetColor(0xF57F17FF));
             drawChargingStationLabel(30, 31, "EXPERTO 2",   GetColor(0xF57F17FF));
-            drawZoneLabel(2, 4, 38, 39, "NORTE", WHITE);
-            drawZoneLabel(9, 11, 38, 39, "CENTRO", WHITE);
-            drawZoneLabel(16, 18, 38, 39, "SUR", WHITE);
+            drawZoneLabel(2, 4, 40, 41, "NORTE", WHITE);
+            drawZoneLabel(9, 11, 40, 41, "CENTRO", WHITE);
+            drawZoneLabel(16, 18, 40, 41, "SUR", WHITE);
 
             // Overlay del grafo exclusivamente en Modo Debug (Ctrl + D)
             if (modoDebug) {
