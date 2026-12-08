@@ -2238,7 +2238,7 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
         else if (r.estado == EstadoAMR::RECARGANDO) {
             r.bateria = std::min(100.0, r.bateria + 16.0);
             r.progresoTarea = r.bateria / 100.0;
-            if (r.bateria >= 100.0) {
+            if (r.bateria >= 100.0 - 1e-5) {
                 r.bateria = 100.0;
                 r.alertaBateriaBaja = false;
                 r.recargasRealizadas++;

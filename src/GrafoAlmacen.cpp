@@ -48,11 +48,17 @@ void GrafoAlmacen::inicializarMapaBase() {
     }
 
     // 2. Zonas fisicas no transitables
-    // Entrada (izquierda)
+    // Entrada (izquierda) + 3 cintas fisicas no transitables (c = 2..5)
     for (int f = 3; f <= 15; ++f) {
         for (int c = 0; c <= 1; ++c) {
             gridBase[f][c] = TipoCeldaMapa::ENTRADA;
         }
+    }
+    for (int c = 2; c <= 5; ++c) {
+        gridBase[4][c]  = TipoCeldaMapa::ENTRADA; // Cinta Delicado (1x1)
+        gridBase[9][c]  = TipoCeldaMapa::ENTRADA; // Cinta Pesado (2x1)
+        gridBase[13][c] = TipoCeldaMapa::ENTRADA; // Cinta Irregular (2x2)
+        gridBase[14][c] = TipoCeldaMapa::ENTRADA;
     }
 
     // Estanteria Delicado: 60 columnas de 1x1 divididas con pasillo de picking de 2 filas (filas 3..4)

@@ -1397,46 +1397,56 @@ int main() {
                     drawSlotModulo(f0, c0, 2, 2, idx, 15, ocupIrr, GetColor(0x9C27B0FF));
                 }
 
-                // 3 Cintas horizontales limpias desde Entrada (col 2) hasta punto de recogida AMR (col 6)
-                auto drawCintaHorizontal = [&](int filaCinta, Color colCinta, const char* lblCinta, int cantEnCinta) {
-                    float yC = gridY + (static_cast<float>(filaCinta) + 0.5f) * cellSize;
-                    float x0 = gridX + 2.0f * cellSize;
-                    float x1 = gridX + 5.8f * cellSize;
-                    float hC = std::max(8.0f, cellSize * 0.56f);
-                    Rectangle rBelt = { x0, yC - hC * 0.5f, x1 - x0, hC };
-                    DrawRectangleRounded(rBelt, 0.25f, 4, ColorAlpha(headerBg, 0.92f));
-                    DrawRectangleRoundedLinesEx(rBelt, 0.25f, 4, 1.5f, colCinta);
+                // 3 Cintas fisicas desde Entrada (col 2..5) con paquetes a escala real (1x1, 2x1, 2x2)
+                auto drawCintaHorizontal = [&](int fila0, int filasAlto, int pkgW, int pkgH, Color colCinta, const char* lblCinta, int cantEnCinta) {
+                    float x0 = gridX + 2.0f * cellSize + 1.0f;
+                    float y0 = gridY + static_cast<float>(fila0) * cellSize + 2.0f;
+                    float wBelt = 4.0f * cellSize - 2.0f;
+                    float hBelt = static_cast<float>(filasAlto) * cellSize - 4.0f;
+                    Rectangle rBelt = { x0, y0, wBelt, hBelt };
+                    DrawRectangleRounded(rBelt, 0.16f, 4, GetColor(0x131B26FF));
+                    DrawRectangleRoundedLinesEx(rBelt, 0.16f, 4, 1.8f, colCinta);
 
                     // Rodillos animados horizontales
-                    float fase = std::fmod(static_cast<float>(GetTime()) * 20.0f, 10.0f);
-                    for (float dx = fase + 4.0f; dx < rBelt.width - 4.0f; dx += 10.0f) {
+                    float fase = std::fmod(static_cast<float>(GetTime()) * 20.0f, 12.0f);
+                    for (float dx = fase + 5.0f; dx < rBelt.width - 5.0f; dx += 12.0f) {
                         DrawLineEx({ rBelt.x + dx, rBelt.y + 3.0f }, { rBelt.x + dx, rBelt.y + rBelt.height - 3.0f },
-                                   1.2f, ColorAlpha(colCinta, 0.45f));
+                                   1.2f, ColorAlpha(colCinta, 0.40f));
                     }
 
-                    // Paquetes vivos sobre la cinta horizontal
-                    int mostrar = std::min(cantEnCinta, 4);
-                    float pkSz = std::max(4.0f, hC * 0.58f);
+                    // Paquetes vivos sobre la cinta al tamano real (1x1, 2x1, 2x2)
+                    float pw = static_cast<float>(pkgW) * cellSize * 0.80f;
+                    float ph = static_cast<float>(pkgH) * cellSize * 0.80f;
+                    float gapPk = std::max(3.0f, cellSize * 0.14f);
+                    int maxVis = std::max(1, static_cast<int>((wBelt - 6.0f) / (pw + gapPk)));
+                    int mostrar = std::min(cantEnCinta, maxVis);
                     for (int m = 0; m < mostrar; m++) {
-                        float px = rBelt.x + rBelt.width - (static_cast<float>(m + 1) * (pkSz + 4.0f)) - 3.0f;
+                        float px = rBelt.x + rBelt.width - (static_cast<float>(m + 1) * pw) - (static_cast<float>(m) * gapPk) - 4.0f;
                         if (px < rBelt.x + 3.0f) break;
-                        Rectangle rPk = { px, yC - pkSz * 0.5f, pkSz, pkSz };
+                        Rectangle rPk = { px, y0 + (hBelt - ph) * 0.5f, pw, ph };
                         DrawRectangleRec(rPk, colCinta);
-                        DrawRectangleLinesEx(rPk, 1.0f, WHITE);
+                        if (pkgW == 2) {
+                            DrawLineEx({ rPk.x + pw * 0.5f, rPk.y + 1.0f }, { rPk.x + pw * 0.5f, rPk.y + ph - 1.0f }, 1.0f, ColorAlpha(BLACK, 0.35f));
+                        }
+                        if (pkgH == 2) {
+                            DrawLineEx({ rPk.x + 1.0f, rPk.y + ph * 0.5f }, { rPk.x + pw - 1.0f, rPk.y + ph * 0.5f }, 1.0f, ColorAlpha(BLACK, 0.35f));
+                        }
+                        DrawRectangleLinesEx(rPk, 1.2f, WHITE);
                     }
 
-                    // Punto de recogida del robot al final de la cinta
-                    DrawCircleV({ gridX + 6.0f * cellSize, yC }, std::max(3.0f, cellSize * 0.14f), colCinta);
+                    // Punto de recogida del robot al final de la cinta (col 6)
+                    float yPick = gridY + (static_cast<float>(fila0) + static_cast<float>(filasAlto) * 0.5f) * cellSize;
+                    DrawCircleV({ gridX + 6.25f * cellSize, yPick }, std::max(3.5f, cellSize * 0.16f), colCinta);
                     DrawTextClean(fontBold, lblCinta,
-                        { rBelt.x + 4.0f, rBelt.y - std::max(10.0f, cellSize * 0.34f) },
-                        std::max(8.5f * scale, cellSize * 0.30f), colCinta);
+                        { rBelt.x + 4.0f, rBelt.y - std::max(11.0f, cellSize * 0.38f) },
+                        std::max(8.5f * scale, cellSize * 0.32f), colCinta);
                 };
 
-                drawCintaHorizontal(4,  GetColor(0x00ACC1FF), "CINTA DELICADO",
+                drawCintaHorizontal(4,  1, 1, 1, GetColor(0x00ACC1FF), "CINTA DELICADO (1x1)",
                                     static_cast<int>(manager.getCintaCategoriaVector(1).size()));
-                drawCintaHorizontal(9,  GetColor(0xFB8C00FF), "CINTA PESADO",
+                drawCintaHorizontal(9,  1, 2, 1, GetColor(0xFB8C00FF), "CINTA PESADO (2x1)",
                                     static_cast<int>(manager.getCintaCategoriaVector(2).size()));
-                drawCintaHorizontal(14, GetColor(0x9C27B0FF), "CINTA IRREGULAR",
+                drawCintaHorizontal(13, 2, 2, 2, GetColor(0x9C27B0FF), "CINTA IRREGULAR (2x2)",
                                     static_cast<int>(manager.getCintaCategoriaVector(3).size()));
             }
 

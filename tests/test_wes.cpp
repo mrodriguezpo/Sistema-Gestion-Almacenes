@@ -374,9 +374,9 @@ void testGrafoAStarDijkstraPenalizacionYBloqueo() {
     EXPECT_EQ(grafo.contarBloqueos(), 0);
 
     // Penalizacion dinamica +4.5f por nodo ocupado por otro robot:
-    const int origen = GrafoAlmacen::nodoId(10, 3);
-    const int destino = GrafoAlmacen::nodoId(9, 4);
-    const int nodoOcupado = GrafoAlmacen::nodoId(9, 3);
+    const int origen = GrafoAlmacen::nodoId(11, 6);
+    const int destino = GrafoAlmacen::nodoId(10, 7);
+    const int nodoOcupado = GrafoAlmacen::nodoId(10, 6);
     const auto rutaSinOcupado = grafo.calcularRutaOptima(origen, destino, {}, true);
     EXPECT_TRUE(std::find(rutaSinOcupado.begin(), rutaSinOcupado.end(), nodoOcupado) != rutaSinOcupado.end());
 
@@ -607,11 +607,11 @@ void testEntradaElongadaYDespejeMapa2x2() {
     EXPECT_TRUE(grafo.esHuellaTransitable(0, 0, 2));
     EXPECT_TRUE(grafo.esHuellaTransitable(16, 0, 2));
 
-    // Celdas de las cintas horizontales (f = 4, 9, 14, c = 2..5) siguen transitables
-    const int filasCinta[3] = {4, 9, 14};
+    // Celdas de las 3 cintas horizontales (f = 4, 9, 13..14, c = 2..5) son fisicas no transitables
+    const int filasCinta[4] = {4, 9, 13, 14};
     for (int f : filasCinta) {
         for (int c = 2; c <= 5; ++c) {
-            EXPECT_TRUE(grafo.esTransitable(f, c));
+            EXPECT_FALSE(grafo.esTransitable(f, c));
         }
     }
 
