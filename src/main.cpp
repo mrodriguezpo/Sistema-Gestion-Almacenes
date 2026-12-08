@@ -78,6 +78,7 @@ struct TexturasRepuestos {
     Texture2D freno{};
     Texture2D bateria{};
     Texture2D puerta{};
+    Texture2D tapa{};
     Texture2D radiador{};
     Texture2D transmision{};
 };
@@ -116,7 +117,8 @@ static Texture2D ObtenerTexturaRepuesto(const std::string& desc, const TexturasR
     if (has("sensor") || has("modulo") || has("tablero") || has("pantalla") || has("camara")) return tex.sensor;
     if (has("freno") || has("disco") || has("pastillas") || has("embrague")) return tex.freno;
     if (has("bateria")) return tex.bateria;
-    if (has("puerta") || has("tapa") || has("parachoques") || has("capo")) return tex.puerta;
+    if (has("puerta") || has("parachoques")) return tex.puerta;
+    if (has("tapa") || has("capo")) return tex.tapa;
     if (has("radiador")) return tex.radiador;
     return tex.transmision;
 }
@@ -339,6 +341,7 @@ int main() {
     texRepuestos.freno       = CargarTexRepuesto("freno.png");
     texRepuestos.bateria     = CargarTexRepuesto("bateria.png");
     texRepuestos.puerta      = CargarTexRepuesto("puerta.png");
+    texRepuestos.tapa        = CargarTexRepuesto("tapa.png");
     texRepuestos.radiador    = CargarTexRepuesto("radiador.png");
     texRepuestos.transmision = CargarTexRepuesto("transmision.png");
 
@@ -2660,7 +2663,7 @@ int main() {
     if (fontBold.texture.id > 0 && fontBold.texture.id != fontReg.texture.id) UnloadFont(fontBold);
     for (Texture2D t : { texRepuestos.motor, texRepuestos.manguera, texRepuestos.faro, texRepuestos.vidrio,
                          texRepuestos.sensor, texRepuestos.freno, texRepuestos.bateria, texRepuestos.puerta,
-                         texRepuestos.radiador, texRepuestos.transmision }) {
+                         texRepuestos.tapa, texRepuestos.radiador, texRepuestos.transmision }) {
         if (t.id > 0) UnloadTexture(t);
     }
     CloseWindow();
