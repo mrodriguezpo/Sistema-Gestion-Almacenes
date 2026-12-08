@@ -69,6 +69,47 @@ static const char* GetPrioNombre(int prio) {
     return "Normal";
 }
 
+struct TexturasRepuestos {
+    Texture2D motor{};
+    Texture2D manguera{};
+    Texture2D faro{};
+    Texture2D vidrio{};
+    Texture2D sensor{};
+    Texture2D freno{};
+    Texture2D bateria{};
+    Texture2D puerta{};
+    Texture2D radiador{};
+    Texture2D transmision{};
+};
+
+static Texture2D CargarTexRepuesto(const char* archivo) {
+    std::string p1 = std::string("assets/parts/") + archivo;
+    std::string p2 = std::string("../assets/parts/") + archivo;
+    Texture2D t{};
+    if (FileExists(p1.c_str())) t = LoadTexture(p1.c_str());
+    else if (FileExists(p2.c_str())) t = LoadTexture(p2.c_str());
+    if (t.id > 0) SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
+    return t;
+}
+
+static Texture2D ObtenerTexturaRepuesto(const std::string& desc, const TexturasRepuestos& tex) {
+    std::string low = desc;
+    for (char& ch : low) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    auto has = [&](const char* kw) { return low.find(kw) != std::string::npos; };
+    if (has("motor") || has("alternador") || has("compresor") || has("bomba") || has("culata") || has("volante")) return tex.motor;
+    if (has("manguera") || has("tubo")) return tex.manguera;
+    if (has("faro") || has("stop")) return tex.faro;
+    if (has("vidrio") || has("parabrisas") || has("espejo")) return tex.vidrio;
+    if (has("sensor") || has("modulo") || has("tablero") || has("pantalla") || has("camara")) return tex.sensor;
+    if (has("freno") || has("disco") || has("pastillas") || has("embrague")) return tex.freno;
+    if (has("bateria")) return tex.bateria;
+    if (has("puerta") || has("tapa") || has("parachoques") || has("capo")) return tex.puerta;
+    if (has("radiador")) return tex.radiador;
+    return tex.transmision;
+}
+
 static void DrawRepuestoIcon(const std::string& desc, Rectangle box, Color accent) {
     std::string low = desc;
     for (char& ch : low) {
@@ -277,6 +318,18 @@ int main() {
 
     if (fontReg.texture.id > 0) SetTextureFilter(fontReg.texture, TEXTURE_FILTER_BILINEAR);
     if (fontBold.texture.id > 0) SetTextureFilter(fontBold.texture, TEXTURE_FILTER_BILINEAR);
+
+    TexturasRepuestos texRepuestos;
+    texRepuestos.motor       = CargarTexRepuesto("motor.jpg");
+    texRepuestos.manguera    = CargarTexRepuesto("manguera.jpg");
+    texRepuestos.faro        = CargarTexRepuesto("faro.jpg");
+    texRepuestos.vidrio      = CargarTexRepuesto("vidrio.jpg");
+    texRepuestos.sensor      = CargarTexRepuesto("sensor.jpg");
+    texRepuestos.freno       = CargarTexRepuesto("freno.jpg");
+    texRepuestos.bateria     = CargarTexRepuesto("bateria.jpg");
+    texRepuestos.puerta      = CargarTexRepuesto("puerta.jpg");
+    texRepuestos.radiador    = CargarTexRepuesto("radiador.jpg");
+    texRepuestos.transmision = CargarTexRepuesto("transmision.jpg");
 
     WarehouseManager manager(3, 300, 3);
     manager.cargarDesdeCSV("data/inventario.csv", 0.0);
@@ -2301,12 +2354,35 @@ int main() {
                         DrawTextClean(fontBold, estTxt,
                             { rCard.x + rCard.width - tsEst.x - 12 * scale, rCard.y + 14 * scale }, 11.0f * scale, estCol);
 
-                        // Cuadro grafico con imagen general del tipo de repuesto
+                        // Cuadro grafico con fotografia real del tipo de repuesto
                         float iconBoxH = std::max(46 * scale, cardH - 86 * scale);
                         Rectangle rIcon = { rCard.x + 14 * scale, rCard.y + 32 * scale, rCard.width - 28 * scale, iconBoxH };
                         DrawRectangleRounded(rIcon, 0.12f, 6, headerBg);
+                        Texture2D texPart = ObtenerTexturaRepuesto(p.descripcion, texRepuestos);
+                        if (texPart.id > 0) {
+                            float padImg = 4.0f * scale;
+                            float availW = std::max(10.0f, rIcon.width - 2.0f * padImg);
+                            float availH = std::max(10.0f, rIcon.height - 2.0f * padImg);
+                            float aspect = static_cast<float>(texPart.width) / static_cast<float>(std::max(1, texPart.height));
+                            float drawW = availW;
+                            float drawH = drawW / aspect;
+                            if (drawH > availH) {
+                                drawH = availH;
+                                drawW = drawH * aspect;
+                            }
+                            Rectangle dst = {
+                                rIcon.x + (rIcon.width - drawW) * 0.5f,
+                                rIcon.y + (rIcon.height - drawH) * 0.5f,
+                                drawW,
+                                drawH
+                            };
+                            DrawTexturePro(texPart,
+                                { 0.0f, 0.0f, static_cast<float>(texPart.width), static_cast<float>(texPart.height) },
+                                dst, { 0.0f, 0.0f }, 0.0f, WHITE);
+                        } else {
+                            DrawRepuestoIcon(p.descripcion, rIcon, cRowCat);
+                        }
                         DrawRectangleRoundedLinesEx(rIcon, 0.12f, 6, 1.0f, ColorAlpha(cRowCat, 0.45f));
-                        DrawRepuestoIcon(p.descripcion, rIcon, cRowCat);
 
                         // Nombre y detalles debajo del cuadro
                         float textY = rIcon.y + rIcon.height + 7 * scale;
@@ -2571,6 +2647,11 @@ int main() {
     wes.exportarMetricasJSON("data/wes_metrics.json");
     if (fontReg.texture.id > 0) UnloadFont(fontReg);
     if (fontBold.texture.id > 0 && fontBold.texture.id != fontReg.texture.id) UnloadFont(fontBold);
+    for (Texture2D t : { texRepuestos.motor, texRepuestos.manguera, texRepuestos.faro, texRepuestos.vidrio,
+                         texRepuestos.sensor, texRepuestos.freno, texRepuestos.bateria, texRepuestos.puerta,
+                         texRepuestos.radiador, texRepuestos.transmision }) {
+        if (t.id > 0) UnloadTexture(t);
+    }
     CloseWindow();
     return 0;
 }
