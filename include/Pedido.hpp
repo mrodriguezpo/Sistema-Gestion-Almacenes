@@ -13,6 +13,7 @@ struct Pedido {
     std::string estado = "En Espera"; // "En Espera", "Almacenado", "En Transito AMR", "Despachado"
     std::string robotAsignado = "N/A";
     double tiempoIngresoRack = -1.0;  // < 0.0 si aun no ingresa al Rack
+    double tiempoSolicitudMensajero = -1.0; // Instante simulado en que el repartidor lo solicito
     int promocionesAging = 0;
     std::string ultimoEvento = "";
     bool solicitadoPorMensajero = false;

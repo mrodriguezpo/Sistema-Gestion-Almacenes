@@ -90,7 +90,7 @@ public:
 
     // Consulta en diccionario Hash por zona de reparto (agrupado por sector cercano)
     std::vector<Pedido> obtenerDisponiblesPorZona(const std::string& zona) const;
-    bool marcarSolicitadoPorMensajero(int idPedido, int idLinea = 0, int urgenciaSalida = 3);
+    bool marcarSolicitadoPorMensajero(int idPedido, int idLinea = 0, int urgenciaSalida = 3, double tiempoSolicitud = -1.0);
 
     // Estadisticas de almacen y capacidad
     float getPorcentajeOcupacionRack() const;

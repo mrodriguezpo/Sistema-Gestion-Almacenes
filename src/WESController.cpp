@@ -344,7 +344,7 @@ bool WESController::solicitarPaqueteParaMensajero(int idPedido) {
 }
 
 bool WESController::solicitarPaqueteRepartidor(int idPedido, int idLinea, int urgenciaSalida) {
-    if (!manager.marcarSolicitadoPorMensajero(idPedido, idLinea, urgenciaSalida)) {
+    if (!manager.marcarSolicitadoPorMensajero(idPedido, idLinea, urgenciaSalida, metricas.tiempoSimuladoSeg)) {
         registrarEvento("WARN", "No se pudo solicitar #" + std::to_string(idPedido) + " (ya entregado o inexistente).");
         return false;
     }
@@ -381,7 +381,7 @@ int WESController::solicitarGrupoCercanoZona(int idLinea, int urgenciaSalida, in
     for (const auto& p : disponibles) {
         if (solicitados >= maxPaquetes) break;
         if (!p.solicitadoPorMensajero && p.sectorDestino == mejorSector && pedidosEnCursoAMR.count(p.id) == 0) {
-            if (manager.marcarSolicitadoPorMensajero(p.id, idLinea, urgenciaSalida)) {
+            if (manager.marcarSolicitadoPorMensajero(p.id, idLinea, urgenciaSalida, metricas.tiempoSimuladoSeg)) {
                 solicitados++;
             }
         }
@@ -478,7 +478,10 @@ void WESController::reconstruirMonticuloSalida() {
             t.idLineaDestino = (p.lineaSalidaAsignada >= 1 && p.lineaSalidaAsignada <= 3)
                 ? p.lineaSalidaAsignada
                 : WarehouseManager::getLineaPorZona(p.zonaDestino);
-            t.tiempoEspera = std::max(0.0, metricas.tiempoSimuladoSeg - p.tiempoIngresoRack);
+            const double tBaseEspera = (p.tiempoSolicitudMensajero >= 0.0)
+                ? p.tiempoSolicitudMensajero
+                : metricas.tiempoSimuladoSeg;
+            t.tiempoEspera = std::max(0.0, metricas.tiempoSimuladoSeg - tBaseEspera);
             t.puntajePrioridad = (p.solicitadoPorMensajero ? bonoMensajero : 0.0)
                                + (w1Urgencia * p.prioridad)
                                + (w2AgingEspera * t.tiempoEspera);

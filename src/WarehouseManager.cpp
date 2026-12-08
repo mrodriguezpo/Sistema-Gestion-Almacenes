@@ -636,7 +636,7 @@ std::vector<Pedido> WarehouseManager::obtenerDisponiblesPorZona(const std::strin
     return resultado;
 }
 
-bool WarehouseManager::marcarSolicitadoPorMensajero(int idPedido, int idLinea, int urgenciaSalida) {
+bool WarehouseManager::marcarSolicitadoPorMensajero(int idPedido, int idLinea, int urgenciaSalida, double tiempoSolicitud) {
     auto it = indiceCatalogo.find(idPedido);
     if (it == indiceCatalogo.end()) return false;
 
@@ -649,6 +649,9 @@ bool WarehouseManager::marcarSolicitadoPorMensajero(int idPedido, int idLinea, i
     int lineaFinal = (idLinea >= 1 && idLinea <= 3) ? idLinea : getLineaPorZona(item.zonaDestino);
 
     item.solicitadoPorMensajero = true;
+    if (item.tiempoSolicitudMensajero < 0.0 && tiempoSolicitud >= 0.0) {
+        item.tiempoSolicitudMensajero = tiempoSolicitud;
+    }
     item.lineaSalidaAsignada = lineaFinal;
     item.prioridad = std::max(item.prioridad, urgencia);
 
@@ -672,6 +675,7 @@ bool WarehouseManager::marcarSolicitadoPorMensajero(int idPedido, int idLinea, i
                 elegido.estado = "Almacenado";
                 elegido.tiempoIngresoRack = 0.0;
                 elegido.solicitadoPorMensajero = true;
+                elegido.tiempoSolicitudMensajero = item.tiempoSolicitudMensajero;
                 elegido.lineaSalidaAsignada = lineaFinal;
                 elegido.prioridad = item.prioridad;
                 carrilesRack[idCarril - 1].enqueue(elegido);
@@ -685,6 +689,7 @@ bool WarehouseManager::marcarSolicitadoPorMensajero(int idPedido, int idLinea, i
                 Pedido actual = cintaRecepcion.dequeue();
                 if (actual.id == idPedido) {
                     actual.solicitadoPorMensajero = true;
+                    actual.tiempoSolicitudMensajero = item.tiempoSolicitudMensajero;
                     actual.lineaSalidaAsignada = lineaFinal;
                     actual.prioridad = item.prioridad;
                 }
