@@ -215,6 +215,7 @@ int main() {
 
     // Estado de Almacen (0: Columnas 3 Pisos, 1..3: Piso 1..3, 4: Completa 180/75/45 por defecto)
     int vistaAlmacen = 4;
+    int paginaFlota = 0;
 
     // Estado de Salida
     std::string msgSalida = "";
@@ -1016,14 +1017,30 @@ int main() {
                 }
             }
 
-            // Lista de robots
+            // Lista de robots con paginacion y rueda del mouse para ver toda la flota
             const auto& flota = wes.getFlotaAMR();
             float listTopY = rBotPanel.y + 108 * scale;
             float botH = 48.0f * scale;
-            int maxBots = static_cast<int>((rBotPanel.y + rBotPanel.height - listTopY - 58 * scale) / (botH + 6 * scale));
-            for (size_t i = 0; i < flota.size() && static_cast<int>(i) < maxBots; i++) {
+            int maxBotsSinPag = std::max(1, static_cast<int>((rBotPanel.y + rBotPanel.height - listTopY - 58 * scale) / (botH + 6 * scale)));
+            bool necesitaPag = static_cast<int>(flota.size()) > maxBotsSinPag;
+            int maxBots = necesitaPag
+                ? std::max(1, static_cast<int>((rBotPanel.y + rBotPanel.height - listTopY - 94 * scale) / (botH + 6 * scale)))
+                : maxBotsSinPag;
+            int totalPagsFlota = std::max(1, (static_cast<int>(flota.size()) + maxBots - 1) / maxBots);
+            paginaFlota = std::clamp(paginaFlota, 0, totalPagsFlota - 1);
+
+            if (necesitaPag && !hayPopup && CheckCollisionPointRec(mousePos, rBotPanel)) {
+                float wheel = GetMouseWheelMove();
+                if (wheel < 0.0f && paginaFlota + 1 < totalPagsFlota) paginaFlota++;
+                else if (wheel > 0.0f && paginaFlota > 0) paginaFlota--;
+            }
+
+            size_t inicioFlota = static_cast<size_t>(paginaFlota) * static_cast<size_t>(maxBots);
+            size_t finFlota = std::min(flota.size(), inicioFlota + static_cast<size_t>(maxBots));
+            for (size_t i = inicioFlota; i < finFlota; i++) {
                 const auto& r = flota[i];
-                Rectangle rB = { rBotPanel.x + 16 * scale, listTopY + i * (botH + 6 * scale), botsW - 32 * scale, botH };
+                int filaLocal = static_cast<int>(i - inicioFlota);
+                Rectangle rB = { rBotPanel.x + 16 * scale, listTopY + filaLocal * (botH + 6 * scale), botsW - 32 * scale, botH };
                 Color stC = (r.alertaBateriaBaja || r.bloqueadoSinRuta)
                     ? redCol
                     : ((r.estado == EstadoAMR::RECARGANDO || r.estado == EstadoAMR::YENDO_A_RECARGA)
@@ -1043,6 +1060,26 @@ int main() {
                 DrawRectangleRec({ bxBar, rB.y + 16 * scale, 82 * scale, 14 * scale }, headerBg);
                 DrawRectangleRec({ bxBar, rB.y + 16 * scale, 82.0f * scale * static_cast<float>(r.bateria / 100.0), 14 * scale },
                     r.bateria <= r.umbralBateriaCarga ? redCol : (r.bateria < 45 ? amberCol : greenCol));
+            }
+
+            if (necesitaPag) {
+                float pagY = rBotPanel.y + rBotPanel.height - 86 * scale;
+                float pagBtnW = 94 * scale;
+                Rectangle rPrevF = { rBotPanel.x + 16 * scale, pagY, pagBtnW, 28 * scale };
+                Rectangle rNextF = { rBotPanel.x + botsW - 16 * scale - pagBtnW, pagY, pagBtnW, 28 * scale };
+                if (DrawBtn(fontBold, rPrevF, "< Anterior", cardBg, borderCol,
+                            paginaFlota > 0 ? textMain : textSub, 12.0f * scale, mousePos) && !hayPopup && paginaFlota > 0) {
+                    paginaFlota--;
+                }
+                const char* lblPagF = TextFormat("Pag %d / %d", paginaFlota + 1, totalPagsFlota);
+                Vector2 szPagF = MeasureTextEx(fontBold, lblPagF, 12.5f * scale, 1.0f);
+                DrawTextClean(fontBold, lblPagF,
+                    { rBotPanel.x + (botsW - szPagF.x) * 0.5f, pagY + 6 * scale }, 12.5f * scale, textMain);
+                if (DrawBtn(fontBold, rNextF, "Siguiente >", cardBg, borderCol,
+                            paginaFlota + 1 < totalPagsFlota ? textMain : textSub, 12.0f * scale, mousePos) &&
+                    !hayPopup && paginaFlota + 1 < totalPagsFlota) {
+                    paginaFlota++;
+                }
             }
 
             if (DrawBtn(fontBold, { rBotPanel.x + 16 * scale, rBotPanel.y + rBotPanel.height - 50 * scale, botsW - 32 * scale, 38 * scale },
