@@ -1284,9 +1284,13 @@ int main() {
                 DrawRectangleRounded(rL, 0.08f, 6, cardBg);
                 DrawRectangleRoundedLines(rL, 0.08f, 6, zCol);
 
+                int enArbolLinea = 0;
+                for (const auto& hv : vistaHeap) {
+                    if (hv.idLineaDestino == lm.idLinea) enArbolLinea++;
+                }
                 DrawTextClean(fontBold, lm.nombre.c_str(), { rL.x + 14 * scale, rL.y + 10 * scale }, fBody, zCol);
-                DrawTextClean(fontReg, TextFormat("En mostrador: %d   |   Entregados: %d",
-                    lm.colaEntrega.size(), lm.entregadosAMensajero),
+                DrawTextClean(fontReg, TextFormat("En mostrador: %d   |   En arbol: %d   |   Entregados: %d",
+                    lm.colaEntrega.size(), enArbolLinea, lm.entregadosAMensajero),
                     { rL.x + 14 * scale, rL.y + 34 * scale }, fHelper, textMain);
 
                 // Casillas horizontales de paquetes esperando al repartidor en esta linea
