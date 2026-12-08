@@ -1149,7 +1149,7 @@ int main() {
                 float treeX = rLeft.x + 12 * scale;
                 float treeW = leftW - 24 * scale;
                 float treeTop = rLeft.y + 82 * scale;
-                float bottomReserved = (modoDebug ? 98.0f : 44.0f) * scale;
+                float bottomReserved = (modoDebug ? 124.0f : 70.0f) * scale;
                 float treeH = std::max(140.0f * scale, rLeft.height - (treeTop - rLeft.y) - bottomReserved);
                 float levelH = treeH / static_cast<float>(std::max(1, maxNivel + 1));
 
@@ -1258,6 +1258,32 @@ int main() {
                 }
             }
 
+            // Paquetes que acaban de salir del arbol y estan en camino con un AMR hacia la cinta del repartidor
+            {
+                std::string enCamino;
+                int cntCamino = 0;
+                const char* nomZonas[3] = { "Norte", "Centro", "Sur" };
+                for (const auto& bot : wes.getFlotaAMR()) {
+                    if (bot.estado == EstadoAMR::RECOGIENDO_RACK || bot.estado == EstadoAMR::LLEVANDO_A_SALIDA) {
+                        int idP = (bot.estado == EstadoAMR::LLEVANDO_A_SALIDA && bot.cargaPedido.has_value())
+                            ? bot.cargaPedido->id
+                            : bot.idPedidoObjetivo;
+                        if (idP > 0) {
+                            int zIdx = std::clamp(bot.idLineaDestino - 1, 0, 2);
+                            if (cntCamino > 0) enCamino += "  |  ";
+                            enCamino += "#" + std::to_string(idP) + " (" + bot.nombre + " -> " + nomZonas[zIdx] + ")";
+                            cntCamino++;
+                            if (cntCamino >= 3) break;
+                        }
+                    }
+                }
+                if (!enCamino.empty()) {
+                    float trY = rLeft.y + rLeft.height - (modoDebug ? 116.0f : 64.0f) * scale;
+                    DrawTextClean(fontReg, ("En transito a cintas: " + enCamino).c_str(),
+                        { rLeft.x + 16 * scale, trY }, 11.0f * scale, GetColor(0xFFD54FFF));
+                }
+            }
+
             if (!msgSalida.empty()) {
                 float msgY = modoDebug ? (rLeft.y + rLeft.height - 92 * scale) : (rLeft.y + rLeft.height - 40 * scale);
                 DrawTextClean(fontBold, msgSalida.c_str(), { rLeft.x + 16 * scale, msgY }, fHelper, colMsgSalida);
@@ -1284,30 +1310,29 @@ int main() {
                 DrawRectangleRounded(rL, 0.08f, 6, cardBg);
                 DrawRectangleRoundedLines(rL, 0.08f, 6, zCol);
 
-                int enArbolLinea = 0;
-                for (const auto& hv : vistaHeap) {
-                    if (hv.idLineaDestino == lm.idLinea) enArbolLinea++;
-                }
                 DrawTextClean(fontBold, lm.nombre.c_str(), { rL.x + 14 * scale, rL.y + 10 * scale }, fBody, zCol);
-                DrawTextClean(fontReg, TextFormat("En mostrador: %d   |   En arbol: %d   |   Entregados: %d",
-                    lm.colaEntrega.size(), enArbolLinea, lm.entregadosAMensajero),
+                DrawTextClean(fontReg, TextFormat("En mostrador: %d   |   Entregados: %d",
+                    lm.colaEntrega.size(), lm.entregadosAMensajero),
                     { rL.x + 14 * scale, rL.y + 34 * scale }, fHelper, textMain);
 
                 // Casillas horizontales de paquetes esperando al repartidor en esta linea
                 auto vecEnt = lm.colaEntrega.exportarVector();
-                int maxSlots = 5;
-                float sW = (rL.width - 28 * scale - (maxSlots - 1) * 6 * scale) / maxSlots;
+                int maxSlots = std::max(5, std::min(10, static_cast<int>(vecEnt.size())));
+                float sW = (rL.width - 28 * scale - (maxSlots - 1) * 5 * scale) / maxSlots;
                 float sY = rL.y + 60 * scale;
                 for (int s = 0; s < maxSlots; s++) {
-                    Rectangle rSl = { rL.x + 14 * scale + s * (sW + 6 * scale), sY, sW, lH - 114 * scale };
+                    Rectangle rSl = { rL.x + 14 * scale + s * (sW + 5 * scale), sY, sW, lH - 114 * scale };
                     bool occ = (s < static_cast<int>(vecEnt.size()));
                     DrawRectangleRounded(rSl, 0.16f, 4, occ ? zCol : headerBg);
                     DrawRectangleRoundedLines(rSl, 0.16f, 4, occ ? WHITE : borderCol);
                     if (occ) {
-                        DrawTextClean(fontBold, TextFormat("#%d", vecEnt[s].id), { rSl.x + 6 * scale, rSl.y + 6 * scale }, fHelper, WHITE);
+                        DrawTextClean(fontBold, TextFormat("#%d", vecEnt[s].id), { rSl.x + 5 * scale, rSl.y + 6 * scale },
+                            maxSlots > 6 ? 11.5f * scale : fHelper, WHITE);
                         if (!hayPopup && CheckCollisionPointRec(mousePos, rSl)) {
                             hayHoverPedidoSalida = true;
                             pedHoverSalida = vecEnt[s];
+                            hoverEsperaSalida = 0.0;
+                            hoverPuntajeSalida = 0.0;
                         }
                     } else {
                         DrawTextClean(fontReg, "---", { rSl.x + 8 * scale, rSl.y + 6 * scale }, fHelper, textSub);

@@ -2206,10 +2206,6 @@ std::string WESController::avanzarUnTickLogico(bool pasoForzado) {
 
                     registrarEvento("OK", r.nombre + " dejo #" + std::to_string(ped.id) +
                         " en " + lineasSalida[static_cast<size_t>(idxLinea)].nombre);
-
-                    if (modoAutomatico && lineasSalida[static_cast<size_t>(idxLinea)].colaEntrega.size() >= 5) {
-                        despacharLineaAMensajero(idxLinea + 1);
-                    }
                 }
 
                 r.idPedidoObjetivo = -1;
