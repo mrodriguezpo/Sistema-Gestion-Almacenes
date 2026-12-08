@@ -196,6 +196,34 @@ void WESController::agregarRobotDinamico(const std::string& categoriaOpcional) {
         std::to_string(static_cast<int>(bot.umbralBateriaCarga)) + "%) agregado.");
 }
 
+bool WESController::eliminarRobot(int idRobot) {
+    if (flotaAMR.size() <= 1) {
+        registrarEvento("WARN", "Debe permanecer al menos 1 robot activo en la flota.");
+        return false;
+    }
+
+    auto it = std::find_if(flotaAMR.begin(), flotaAMR.end(),
+                           [idRobot](const RobotAMR& r) { return r.id == idRobot; });
+    if (it == flotaAMR.end()) {
+        return false;
+    }
+
+    if (it->cargaPedido.has_value()) {
+        Pedido pk = it->cargaPedido.value();
+        pk.robotAsignado = "N/A";
+        manager.depositarPedidoEnRackDesdeRobot(pk, metricas.tiempoSimuladoSeg);
+    }
+    if (it->idPedidoObjetivo != -1) {
+        pedidosEnCursoAMR.erase(it->idPedidoObjetivo);
+    }
+
+    const std::string nombreBot = it->nombre;
+    flotaAMR.erase(it);
+    reconstruirMonticuloSalida();
+    registrarEvento("WARN", nombreBot + " retirado de la flota.");
+    return true;
+}
+
 void WESController::setPausado(bool p) {
     pausado = p;
     registrarEvento("WARN", pausado ? "Operacion PAUSADA." : "Operacion REANUDADA.");

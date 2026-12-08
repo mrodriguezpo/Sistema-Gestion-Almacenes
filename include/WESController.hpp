@@ -148,6 +148,7 @@ public:
     float getVelocidadEfectiva() const { return velocidadSim * FACTOR_VELOCIDAD_BASE; }
 
     void agregarRobotDinamico(const std::string& categoriaOpcional = "");
+    bool eliminarRobot(int idRobot);
     void inyectarRafagaPedidos(int cantidad = 5);
     void forzarAlmacenamientoManual();
     void forzarDespachoCimaMonticulo();

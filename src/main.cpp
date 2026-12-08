@@ -1056,10 +1056,18 @@ int main() {
                     r.getEstadoTexto(), r.paquetesEntregados, r.bateria),
                     { rB.x + 10 * scale, rB.y + 24 * scale }, fHelper, r.alertaBateriaBaja ? GetColor(0xFF8A80FF) : textSub);
 
-                float bxBar = rB.x + rB.width - 96 * scale;
-                DrawRectangleRec({ bxBar, rB.y + 16 * scale, 82 * scale, 14 * scale }, headerBg);
-                DrawRectangleRec({ bxBar, rB.y + 16 * scale, 82.0f * scale * static_cast<float>(r.bateria / 100.0), 14 * scale },
+                float delBtnSz = 24.0f * scale;
+                Rectangle rDelBot = { rB.x + rB.width - delBtnSz - 8 * scale, rB.y + (botH - delBtnSz) * 0.5f, delBtnSz, delBtnSz };
+                float bxBar = rDelBot.x - 86 * scale;
+                DrawRectangleRec({ bxBar, rB.y + 17 * scale, 76 * scale, 14 * scale }, headerBg);
+                DrawRectangleRec({ bxBar, rB.y + 17 * scale, 76.0f * scale * static_cast<float>(r.bateria / 100.0), 14 * scale },
                     r.bateria <= r.umbralBateriaCarga ? redCol : (r.bateria < 45 ? amberCol : greenCol));
+
+                if (DrawBtn(fontBold, rDelBot, "X", flota.size() > 1 ? redCol : headerBg, borderCol, WHITE, 12.0f * scale, mousePos) &&
+                    !hayPopup && flota.size() > 1) {
+                    wes.eliminarRobot(r.id);
+                    break;
+                }
             }
 
             if (necesitaPag) {
